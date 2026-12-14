@@ -26,6 +26,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'address_barangay',
     'address_city',
     'chapel_id',
+    'household_id',
+    'relationship_to_head',
     'father_parishioner_id',
     'mother_parishioner_id',
     'is_archived',
@@ -44,6 +46,7 @@ class Parishioner extends Model
         return [
             'date_of_birth' => 'date',
             'is_archived' => 'boolean',
+            'household_id' => 'integer',
         ];
     }
 
@@ -63,6 +66,16 @@ class Parishioner extends Model
     public function chapel(): BelongsTo
     {
         return $this->belongsTo(Chapel::class, 'chapel_id');
+    }
+
+    /**
+     * The household they live in; relationship_to_head says what they are to its head.
+     *
+     * @return BelongsTo<Household, $this>
+     */
+    public function household(): BelongsTo
+    {
+        return $this->belongsTo(Household::class, 'household_id');
     }
 
     /**

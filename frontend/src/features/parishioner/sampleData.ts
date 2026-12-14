@@ -1,3 +1,4 @@
+import type { FeeSummary } from '../fees/feesApi'
 // Placeholder content for the design phase. Replace with API data once the
 // backend endpoints exist; nothing here reflects real parish records.
 
@@ -63,6 +64,21 @@ export interface Appointment {
   schedule: string
   status: AppointmentStatus
   staffRemarks?: string | null
+  /** "Saturday, November 14, 2026, 8:00 AM to 9:00 AM", in parish time. */
+  when?: string
+  /** Who leads it; only once approved. */
+  minister?: string | null
+  /** ISO timestamps: when it was sent, and when the office last decided on it. */
+  submittedAt?: string | null
+  decidedAt?: string | null
+  /** What the office needs in advance, and whether each has arrived. */
+  requirements?: Array<{ key: string; label: string; received: boolean }>
+  /** Reminders once it is approved. */
+  preparation?: string[]
+  /** How long review takes, while it waits. */
+  reviewNotice?: string | null
+  /** The fee set when it was booked, and what has been paid. */
+  fee?: FeeSummary
 }
 
 export interface MassTime {

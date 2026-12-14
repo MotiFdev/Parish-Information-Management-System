@@ -99,24 +99,28 @@ export function OfferingsLedger({ from, to, period, onChanged, className = '' }:
                   <p className="text-xs text-stone-600">Recorded by {o.recorded_by ?? 'a former user'}</p>
                 </div>
                 <p className="font-semibold text-stone-900 tabular-nums sm:w-36 sm:text-right">{pesoExact.format(o.amount)}</p>
-                <div className="flex gap-1 max-sm:-ml-3">
-                  <button
-                    type="button"
-                    onClick={() => setEditing(o)}
-                    aria-label={`Edit ${o.category}, ${dayOf(o.received_on)}`}
-                    className="grid size-11 place-items-center rounded-lg text-stone-600 hover:bg-stone-100 hover:text-forest"
-                  >
-                    <Icon name="pencil" className="size-4.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRemoving(o)}
-                    aria-label={`Delete ${o.category}, ${dayOf(o.received_on)}`}
-                    className="grid size-11 place-items-center rounded-lg text-stone-600 hover:bg-red-50 hover:text-red-700"
-                  >
-                    <Icon name="close" className="size-4.5" />
-                  </button>
-                </div>
+                {o.appointment_reference ? (
+                  <p className="text-xs text-stone-600 sm:w-[5.5rem] sm:text-right">From appointment {o.appointment_reference}</p>
+                ) : (
+                  <div className="flex gap-1 max-sm:-ml-3">
+                    <button
+                      type="button"
+                      onClick={() => setEditing(o)}
+                      aria-label={`Edit ${o.category}, ${dayOf(o.received_on)}`}
+                      className="grid size-11 place-items-center rounded-lg text-stone-600 hover:bg-stone-100 hover:text-forest"
+                    >
+                      <Icon name="pencil" className="size-4.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRemoving(o)}
+                      aria-label={`Delete ${o.category}, ${dayOf(o.received_on)}`}
+                      className="grid size-11 place-items-center rounded-lg text-stone-600 hover:bg-red-50 hover:text-red-700"
+                    >
+                      <Icon name="close" className="size-4.5" />
+                    </button>
+                  </div>
+                )}
               </li>
             ))}
           </ul>

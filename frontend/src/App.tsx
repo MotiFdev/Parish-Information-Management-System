@@ -32,6 +32,7 @@ import StaffComingSoon from './pages/staff/StaffComingSoon'
 import StaffDashboard from './pages/staff/StaffDashboard'
 import RecordRequestsPage from './pages/staff/RecordRequestsPage'
 import ParishionersPage from './pages/staff/ParishionersPage'
+import HouseholdsPage from './pages/staff/HouseholdsPage'
 import SacramentalRecordsPage from './pages/staff/SacramentalRecordsPage'
 import DocumentsPage from './pages/staff/DocumentsPage'
 import StaffAppointmentsPage from './pages/staff/AppointmentsPage'
@@ -124,6 +125,8 @@ function Routes() {
             <RecordRequestsPage />
           ) : pathname === '/secretary/parishioners' ? (
             <ParishionersPage />
+          ) : pathname === '/secretary/households' ? (
+            <HouseholdsPage />
           ) : pathname === '/secretary/sacraments' ? (
             <SacramentalRecordsPage />
           ) : pathname === '/secretary/documents' ? (

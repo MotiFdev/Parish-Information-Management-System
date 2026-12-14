@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api } from '../../../lib/api'
-import type { Appointment, AppointmentStatus, EventType, IntentionCategory } from './appointmentsData'
+import { api, ApiError } from '../../../lib/api'
+import type { FeeSummary } from '../../fees/feesApi'
+import type { Appointment, AppointmentStatus, EventType, IntentionCategory, Requirement } from './appointmentsData'
 
 /** One row of GET /api/secretary/appointments. */
 interface ApiAppointment {
@@ -17,6 +18,7 @@ interface ApiAppointment {
   chapel_president: { name: string; contact_number: string | null; fb_account: string | null } | null
   house_address: string | null
   scheduled_start: string
+  scheduled_end: string
   requester: { name: string; contact_number: string; email: string | null }
   intention_category: 'Thanksgiving' | 'Souls' | 'Healing' | 'Special' | null
   intention_details: string | null
@@ -26,6 +28,11 @@ interface ApiAppointment {
   assigned_staff_id: string | null
   assigned_name: string | null
   staff_remarks: string | null
+  decided_by_name: string | null
+  decided_at: string | null
+  requirements: Requirement[]
+  preparation: string[]
+  fee: FeeSummary
   created_at: string | null
 }
 
@@ -62,6 +69,7 @@ export function fromApi(r: ApiAppointment): Appointment {
       : null,
     houseAddress: r.house_address ?? undefined,
     start: r.scheduled_start,
+    end: r.scheduled_end,
     requester: { name: r.requester.name, contact: spaced(r.requester.contact_number), email: r.requester.email ?? '' },
     intention: r.intention_category ? { category: intentionLabel[r.intention_category], names: r.intention_details ?? '' } : undefined,
     attendees: r.attendee_count ?? undefined,
@@ -79,6 +87,11 @@ export function fromApi(r: ApiAppointment): Appointment {
     remarks: r.status === 'Rejected' ? undefined : (r.staff_remarks ?? undefined),
     rejectionReason: r.status === 'Rejected' ? (r.staff_remarks ?? undefined) : undefined,
     requestedAt: r.created_at ?? r.scheduled_start,
+    decidedBy: r.decided_by_name ?? undefined,
+    decidedAt: r.decided_at ?? undefined,
+    requirements: r.requirements,
+    preparation: r.preparation,
+    fee: r.fee,
   }
 }
 
@@ -149,4 +162,46 @@ export async function decide(id: string, d: Decision) {
         : { assigned_staff_id: d.assignedId }
   const r = await api<{ data: ApiAppointment }>(`/api/secretary/appointments/${id}/${d.mode}`, { method: 'POST', body })
   return fromApi(r.data)
+}
+
+/** Saves which requirements have arrived; resolves with the updated appointment. Rejects with an ApiError (409 once rejected or cancelled). */
+export async function saveRequirements(id: string, received: string[]) {
+  const r = await api<{ data: ApiAppointment }>(`/api/secretary/appointments/${id}/requirements`, { method: 'POST', body: { received } })
+  return fromApi(r.data)
+}
+
+export interface PaymentInput {
+  discount: string
+  discountReason: string
+  paid: string
+  receipt: string
+}
+
+const paymentFields: Array<[keyof PaymentInput, string]> = [
+  ['discount', 'discount_amount'],
+  ['discountReason', 'discount_reason'],
+  ['paid', 'amount_paid'],
+  ['receipt', 'official_receipt_no'],
+]
+
+/** Saves the discount and the total paid; resolves with the appointment, or the server's field errors. Rejects with an ApiError otherwise. */
+export async function savePayment(
+  id: string,
+  p: PaymentInput,
+): Promise<{ appointment: Appointment } | { errors: Partial<Record<keyof PaymentInput, string>> }> {
+  try {
+    const r = await api<{ data: ApiAppointment }>(`/api/secretary/appointments/${id}/payment`, {
+      method: 'POST',
+      body: {
+        discount_amount: p.discount.trim() || '0',
+        discount_reason: p.discountReason.trim() || null,
+        amount_paid: p.paid.trim() || '0',
+        official_receipt_no: p.receipt.trim() || null,
+      },
+    })
+    return { appointment: fromApi(r.data) }
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 422) return { errors: Object.fromEntries(paymentFields.map(([k, f]) => [k, e.field(f)])) }
+    throw e
+  }
 }

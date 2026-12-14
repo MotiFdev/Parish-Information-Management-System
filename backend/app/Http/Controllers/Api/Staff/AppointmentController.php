@@ -8,8 +8,10 @@ use App\Enums\VenueType;
 use App\Http\Controllers\Controller;
 use App\Models\Appointment;
 use App\Models\Notification;
+use App\Models\Offering;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\StaffReports;
 use App\Support\DisplayName;
 use Carbon\CarbonImmutable;
 use Closure;
@@ -32,6 +34,9 @@ class AppointmentController extends Controller
 
     private const MONTHS_AHEAD = 12;
 
+    /** What present() reads. */
+    private const RELATIONS = ['chapel.sona', 'chapel.president', 'assignedStaff.role', 'decidedBy.role'];
+
     public function __construct(private AuditLogger $audit) {}
 
     #[OA\Get(
@@ -45,7 +50,7 @@ class AppointmentController extends Controller
         $now = CarbonImmutable::now();
 
         $appointments = Appointment::query()
-            ->with(['chapel.sona', 'chapel.president', 'assignedStaff.role'])
+            ->with(self::RELATIONS)
             ->where(fn ($q) => $q->where('status', AppointmentStatus::Pending->value)
                 ->orWhereBetween('scheduled_start', [$now->subMonths(self::MONTHS_BACK), $now->addMonths(self::MONTHS_AHEAD)]))
             ->orderBy('scheduled_start')
@@ -85,8 +90,8 @@ class AppointmentController extends Controller
     {
         $data = $request->validate(['assigned_staff_id' => $this->assigneeRule()]);
 
-        return $this->decide($request, $appointment, [AppointmentStatus::Pending], function (Appointment $a) use ($data) {
-            $a->fill(['status' => AppointmentStatus::Approved, 'assigned_staff_id' => $data['assigned_staff_id']]);
+        return $this->decide($request, $appointment, [AppointmentStatus::Pending], function (Appointment $a) use ($data, $request) {
+            $a->fill(['status' => AppointmentStatus::Approved, 'assigned_staff_id' => $data['assigned_staff_id'], ...self::decidedBy($request)]);
 
             return ['APPOINTMENT_APPROVED', "Your appointment “{$a->event_title}” is confirmed for ".self::when($a).'.'];
         });
@@ -108,8 +113,8 @@ class AppointmentController extends Controller
             'reason.min' => 'Give a reason the requester will understand.',
         ]);
 
-        return $this->decide($request, $appointment, [AppointmentStatus::Pending], function (Appointment $a) use ($data) {
-            $a->fill(['status' => AppointmentStatus::Rejected, 'staff_remarks' => trim($data['reason'])]);
+        return $this->decide($request, $appointment, [AppointmentStatus::Pending], function (Appointment $a) use ($data, $request) {
+            $a->fill(['status' => AppointmentStatus::Rejected, 'staff_remarks' => trim($data['reason']), ...self::decidedBy($request)]);
 
             return ['APPOINTMENT_REJECTED', "Your appointment request “{$a->event_title}” was declined: ".trim($data['reason'])];
         });
@@ -145,7 +150,7 @@ class AppointmentController extends Controller
             'message.min' => 'Tell the requester why it moved.',
         ]);
 
-        return $this->decide($request, $appointment, [AppointmentStatus::Pending, AppointmentStatus::Approved], function (Appointment $a) use ($data) {
+        return $this->decide($request, $appointment, [AppointmentStatus::Pending, AppointmentStatus::Approved], function (Appointment $a) use ($data, $request) {
             $minutes = (int) $a->scheduled_start->diffInMinutes($a->scheduled_end) ?: (int) config('appointments.duration_minutes');
             $start = self::localStart($data['date'], $data['time'])->utc();
             $a->fill([
@@ -154,6 +159,7 @@ class AppointmentController extends Controller
                 'scheduled_end' => $start->addMinutes($minutes),
                 'assigned_staff_id' => $data['assigned_staff_id'],
                 'staff_remarks' => trim($data['message']),
+                ...self::decidedBy($request),
             ]);
 
             return ['APPOINTMENT_RESCHEDULED', "Your appointment “{$a->event_title}” was moved to ".self::when($a).': '.trim($data['message'])];
@@ -182,6 +188,109 @@ class AppointmentController extends Controller
         });
     }
 
+    #[OA\Post(
+        path: '/api/secretary/appointments/{appointment}/requirements',
+        summary: 'Mark which of the event type’s requirements the office has received',
+        description: 'received lists requirement keys; the requester sees the rest as still needed.',
+        tags: ['Staff'],
+        responses: [
+            new OA\Response(response: 200, description: 'Saved; returns the appointment'),
+            new OA\Response(response: 409, description: 'The appointment was rejected or cancelled'),
+            new OA\Response(response: 422, description: 'A key this event type doesn’t have'),
+        ],
+    )]
+    public function requirements(Request $request, Appointment $appointment): JsonResponse
+    {
+        $data = $request->validate([
+            'received' => ['present', 'array'],
+            'received.*' => ['string', 'distinct', Rule::in(array_keys(Appointment::requirementsFor($appointment->event_type)))],
+        ], ['received.*.in' => 'That isn’t one of this appointment’s requirements.']);
+
+        return $this->decide($request, $appointment, [AppointmentStatus::Pending, AppointmentStatus::Approved], function (Appointment $a) use ($data) {
+            // Kept in the configured order, so the audit log only shows a change when one was made.
+            $a->requirements_received = array_values(array_intersect(array_keys(Appointment::requirementsFor($a->event_type)), $data['received'])) ?: null;
+
+            // The requester sees the checklist by reference number; no notice is sent.
+            return ['APPOINTMENT_REQUIREMENTS_UPDATED', null];
+        });
+    }
+
+    #[OA\Post(
+        path: '/api/secretary/appointments/{appointment}/payment',
+        summary: 'Record the fee’s discount or waiver and what has been paid',
+        description: 'amount_paid is the total paid so far. A paid amount is kept as one line in offerings, which follows every change here.',
+        tags: ['Staff'],
+        responses: [
+            new OA\Response(response: 200, description: 'Saved; returns the appointment'),
+            new OA\Response(response: 409, description: 'The appointment was rejected or cancelled'),
+            new OA\Response(response: 422, description: 'Amounts that don’t add up, or a missing reason or receipt number'),
+        ],
+    )]
+    public function payment(Request $request, Appointment $appointment): JsonResponse
+    {
+        $assessed = (float) $appointment->assessed_amount;
+        $discount = min($assessed, max(0, (float) $request->input('discount_amount', 0)));
+        $money = ['numeric', 'min:0', 'decimal:0,2'];
+        $data = $request->validate([
+            'discount_amount' => ['required', ...$money, 'max:'.$assessed],
+            'discount_reason' => [Rule::requiredIf(fn () => (float) $request->input('discount_amount') > 0), 'nullable', 'string', 'max:255'],
+            'amount_paid' => ['required', ...$money, 'max:'.round($assessed - $discount, 2)],
+            'official_receipt_no' => [Rule::requiredIf(fn () => (float) $request->input('amount_paid') > 0), 'nullable', 'string', 'max:50'],
+        ], [
+            'discount_amount.max' => 'The discount can’t be more than the fee of ₱'.number_format($assessed, 2).'.',
+            'discount_reason.required' => 'Say why the fee is reduced or waived.',
+            'amount_paid.max' => 'That is more than the ₱'.number_format($assessed - $discount, 2).' to pay.',
+            'official_receipt_no.required' => 'Enter the official receipt (OR) number.',
+            '*.decimal' => 'Use at most two decimal places.',
+        ]);
+
+        return $this->decide($request, $appointment, [AppointmentStatus::Pending, AppointmentStatus::Approved], function (Appointment $a) use ($data, $request) {
+            $discount = round((float) $data['discount_amount'], 2);
+            $paid = round((float) $data['amount_paid'], 2);
+            $a->fill([
+                'discount_amount' => $discount,
+                'discount_reason' => $discount > 0 ? trim((string) $data['discount_reason']) : null,
+                'amount_paid' => $paid,
+                'official_receipt_no' => $paid > 0 ? trim((string) $data['official_receipt_no']) : null,
+            ]);
+            $this->syncOffering($a, $paid, $request->user());
+
+            return ['APPOINTMENT_PAYMENT_UPDATED', null];
+        });
+    }
+
+    /**
+     * Keeps the appointment's line in offerings equal to what has been paid, so income is entered once.
+     */
+    private function syncOffering(Appointment $a, float $paid, User $me): void
+    {
+        $line = Offering::query()->where('appointment_id', $a->appointment_id)->first();
+        if ($paid <= 0) {
+            $line?->delete();
+
+            return;
+        }
+
+        $line ??= new Offering([
+            'appointment_id' => $a->appointment_id,
+            'received_on' => CarbonImmutable::now(StaffReports::timezone())->toDateString(),
+            'recorded_by_user_id' => $me->user_id,
+        ]);
+        $line->fill([
+            'category' => $a->event_type === 'Mass Intention' ? 'Mass intention' : "{$a->event_type} fee",
+            'description' => "{$a->reference_number} · {$a->requester_name} · OR {$a->official_receipt_no}",
+            'amount' => $paid,
+        ])->save();
+    }
+
+    /**
+     * @return array{decided_by_user_id: string, decided_at: CarbonImmutable}
+     */
+    private static function decidedBy(Request $request): array
+    {
+        return ['decided_by_user_id' => $request->user()->user_id, 'decided_at' => CarbonImmutable::now()];
+    }
+
     /**
      * Applies a change under a row lock, so two staff members can't decide the same request at once.
      *
@@ -201,9 +310,7 @@ class AppointmentController extends Controller
             [$action, $notice] = $change($a);
             $changes = [];
             foreach (array_keys($a->getDirty()) as $field) {
-                $old = $a->getOriginal($field);
-                $new = $a->getAttribute($field);
-                $changes[$field] = [$old instanceof \BackedEnum ? $old->value : (string) $old, $new instanceof \BackedEnum ? $new->value : (string) $new];
+                $changes[$field] = [self::plain($a->getOriginal($field)), self::plain($a->getAttribute($field))];
             }
             $a->save();
 
@@ -220,7 +327,7 @@ class AppointmentController extends Controller
             return response()->json(['message' => 'Someone already updated this appointment. Reload to see where it stands.'], 409);
         }
 
-        return response()->json(['data' => $this->present($result->load(['chapel.sona', 'chapel.president', 'assignedStaff.role']))]);
+        return response()->json(['data' => $this->present($result->load(self::RELATIONS))]);
     }
 
     /**
@@ -242,6 +349,16 @@ class AppointmentController extends Controller
     {
         return User::query()->where('is_active', true)
             ->whereHas('role', fn ($q) => $q->whereIn('role_name', [UserRole::ParishPriest->value, UserRole::ParishStaff->value]));
+    }
+
+    /** A changed value as the audit log stores it. */
+    private static function plain(mixed $value): mixed
+    {
+        return match (true) {
+            $value instanceof \BackedEnum => $value->value,
+            is_array($value) => $value,
+            default => (string) $value,
+        };
     }
 
     private static function localStart(string $date, string $time): ?CarbonImmutable
@@ -308,6 +425,11 @@ class AppointmentController extends Controller
             'assigned_staff_id' => $a->assigned_staff_id,
             'assigned_name' => DisplayName::of($a->assignedStaff),
             'staff_remarks' => $a->staff_remarks,
+            'decided_by_name' => DisplayName::of($a->decidedBy),
+            'decided_at' => $a->decided_at?->toIso8601String(),
+            'requirements' => $a->requirementChecklist(),
+            'preparation' => $a->preparation(),
+            'fee' => [...$a->feeSummary(), 'discount_reason' => $a->discount_reason],
             'created_at' => $a->created_at?->toIso8601String(),
         ];
     }

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError } from '../../../lib/api'
 import type { ParishionerInput } from './ParishionerForm'
-import type { DirectorySona, Parishioner, ParishionerSacrament } from './parishionerData'
+import type { HouseholdInput } from './HouseholdForm'
+import type { DirectorySona, Household, Parishioner, ParishionerSacrament, Relationship } from './parishionerData'
 
 // The staff Parishioners directory (backend Staff\ParishionerController).
 
@@ -23,6 +24,9 @@ interface ApiParishioner {
   sona_id: string | null
   father_id: string | null
   mother_id: string | null
+  household_id: string | null
+  household_no: string | null
+  relationship_to_head: Relationship | null
   is_archived: boolean
   sacraments: Array<{
     record_id: string
@@ -33,10 +37,33 @@ interface ApiParishioner {
   }>
 }
 
+interface ApiHousehold {
+  id: string
+  household_no: string
+  head_id: string | null
+  address_street: string
+  address_barangay: string
+  address_city: string
+  chapel_id: string | null
+  sona_id: string | null
+}
+
 export interface Directory {
   people: Parishioner[]
+  households: Household[]
   sonas: DirectorySona[]
 }
+
+const toHousehold = (h: ApiHousehold): Household => ({
+  id: h.id,
+  number: h.household_no,
+  headId: h.head_id,
+  street: h.address_street,
+  barangay: h.address_barangay,
+  city: h.address_city,
+  sonaId: h.sona_id ?? '',
+  chapelId: h.chapel_id ?? '',
+})
 
 const toParishioner = (p: ApiParishioner): Parishioner => ({
   id: p.id,
@@ -56,20 +83,45 @@ const toParishioner = (p: ApiParishioner): Parishioner => ({
   chapelId: p.chapel_id ?? '',
   fatherId: p.father_id,
   motherId: p.mother_id,
+  householdId: p.household_id,
+  relationship: p.relationship_to_head ?? '',
   archived: p.is_archived,
-  sacraments: p.sacraments.map((s) => ({ recordId: s.record_id, type: s.type, date: s.date, role: s.role, register: s.register })),
+  sacraments: p.sacraments.map((s) => ({
+    recordId: s.record_id,
+    type: s.type,
+    date: s.date,
+    role: s.role,
+    register: s.register,
+  })),
 })
 
-/** The whole directory; `put` swaps in a saved person without reloading. */
+type DirectoryResponse = {
+  data: ApiParishioner[]
+  households: ApiHousehold[]
+  sonas: DirectorySona[]
+}
+const toDirectory = (r: DirectoryResponse): Directory => ({
+  people: r.data.map(toParishioner),
+  households: r.households.map(toHousehold),
+  sonas: r.sonas,
+})
+
+/**
+ * The whole directory. `put` swaps in a saved person or household without reloading; `refresh` reloads quietly
+ * after a save that can touch other records (a new household head changes the old head's record too).
+ */
 export function useDirectory() {
   const [attempt, setAttempt] = useState(0)
   // Tagged with the request it answers, so a retry shows loading without resetting state in the effect.
-  const [result, setResult] = useState<{ attempt: number; value: Directory | 'error' } | null>(null)
+  const [result, setResult] = useState<{
+    attempt: number
+    value: Directory | 'error'
+  } | null>(null)
 
   useEffect(() => {
     let cancelled = false
-    api<{ data: ApiParishioner[]; sonas: DirectorySona[] }>('/api/secretary/parishioners')
-      .then((r) => !cancelled && setResult({ attempt, value: { people: r.data.map(toParishioner), sonas: r.sonas } }))
+    api<DirectoryResponse>('/api/secretary/parishioners')
+      .then((r) => !cancelled && setResult({ attempt, value: toDirectory(r) }))
       .catch(() => !cancelled && setResult({ attempt, value: 'error' }))
     return () => {
       cancelled = true
@@ -78,16 +130,29 @@ export function useDirectory() {
 
   const state: Directory | 'loading' | 'error' = result?.attempt === attempt ? result.value : 'loading'
   const reload = useCallback(() => setAttempt((n) => n + 1), [])
-  const put = useCallback((person: Parishioner) => {
+  const refresh = useCallback(() => {
+    api<DirectoryResponse>('/api/secretary/parishioners')
+      .then((r) => setResult((x) => (x && x.value !== 'error' ? { ...x, value: toDirectory(r) } : x)))
+      .catch(() => undefined)
+  }, [])
+  const put = useCallback((item: { person: Parishioner } | { household: Household }) => {
     setResult((r) => {
       if (!r || r.value === 'error') return r
-      const exists = r.value.people.some((p) => p.id === person.id)
-      const people = exists ? r.value.people.map((p) => (p.id === person.id ? person : p)) : [...r.value.people, person]
-      return { ...r, value: { ...r.value, people } }
+      const swap = <T extends { id: string }>(list: T[], x: T) => (list.some((y) => y.id === x.id) ? list.map((y) => (y.id === x.id ? x : y)) : [...list, x])
+      return {
+        ...r,
+        value:
+          'person' in item
+            ? { ...r.value, people: swap(r.value.people, item.person) }
+            : {
+                ...r.value,
+                households: swap(r.value.households, item.household),
+              },
+      }
     })
   }, [])
 
-  return { state, reload, put }
+  return { state, reload, refresh, put }
 }
 
 /** Form field => API field, both ways. */
@@ -107,6 +172,8 @@ const fields: Array<[keyof ParishionerInput, string]> = [
   ['chapelId', 'chapel_id'],
   ['fatherId', 'father_id'],
   ['motherId', 'mother_id'],
+  ['householdId', 'household_id'],
+  ['relationship', 'relationship_to_head'],
 ]
 
 export type SaveResult = { person: Parishioner } | { errors: Partial<Record<keyof ParishionerInput, string>> } | { message: string }
@@ -115,12 +182,17 @@ export type SaveResult = { person: Parishioner } | { errors: Partial<Record<keyo
 export async function saveParishioner(id: string | null, input: ParishionerInput): Promise<SaveResult> {
   const body = Object.fromEntries(fields.map(([k, f]) => [f, typeof input[k] === 'string' ? (input[k] as string).trim() || null : input[k]]))
   try {
-    const r = await api<{ data: ApiParishioner }>(id ? `/api/secretary/parishioners/${id}` : '/api/secretary/parishioners', { method: id ? 'PATCH' : 'POST', body })
+    const r = await api<{ data: ApiParishioner }>(id ? `/api/secretary/parishioners/${id}` : '/api/secretary/parishioners', {
+      method: id ? 'PATCH' : 'POST',
+      body,
+    })
     return { person: toParishioner(r.data) }
   } catch (e) {
     if (!(e instanceof ApiError)) return { message: 'Could not save. Try again.' }
     if (e.status !== 422) return { message: e.message }
-    return { errors: Object.fromEntries(fields.map(([k, f]) => [k, e.field(f)])) }
+    return {
+      errors: Object.fromEntries(fields.map(([k, f]) => [k, e.field(f)])),
+    }
   }
 }
 
@@ -130,6 +202,33 @@ export async function setArchived(id: string, archived: boolean): Promise<{ pers
     const r = await api<{ data: ApiParishioner }>(`/api/secretary/parishioners/${id}/${archived ? 'archive' : 'restore'}`, { method: 'POST' })
     return { person: toParishioner(r.data) }
   } catch (e) {
-    return { message: e instanceof ApiError && e.status !== 500 ? e.message : 'That could not be saved. Try again.' }
+    return {
+      message: e instanceof ApiError && e.status !== 500 ? e.message : 'That could not be saved. Try again.',
+    }
+  }
+}
+
+const householdFields: Array<[keyof HouseholdInput, string]> = [
+  ['headId', 'head_id'],
+  ['street', 'address_street'],
+  ['barangay', 'address_barangay'],
+  ['city', 'address_city'],
+  ['chapelId', 'chapel_id'],
+]
+
+export type HouseholdSaveResult = { household: Household } | { errors: Partial<Record<keyof HouseholdInput, string>> } | { message: string }
+
+/** Registers (no id) or edits a household. */
+export async function saveHousehold(id: string | null, input: HouseholdInput): Promise<HouseholdSaveResult> {
+  const body = Object.fromEntries(householdFields.map(([k, f]) => [f, typeof input[k] === 'string' ? (input[k] as string).trim() || null : input[k]]))
+  try {
+    const r = await api<{ data: ApiHousehold }>(id ? `/api/secretary/households/${id}` : '/api/secretary/households', { method: id ? 'PATCH' : 'POST', body })
+    return { household: toHousehold(r.data) }
+  } catch (e) {
+    if (!(e instanceof ApiError)) return { message: 'Could not save. Try again.' }
+    if (e.status !== 422) return { message: e.message }
+    return {
+      errors: Object.fromEntries(householdFields.map(([k, f]) => [k, e.field(f)])),
+    }
   }
 }

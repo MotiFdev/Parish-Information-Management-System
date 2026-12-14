@@ -73,6 +73,8 @@ final class AuditActions
         'PARISHIONER_UPDATED' => ['label' => 'Parishioner edited', 'category' => 'records'],
         'PARISHIONER_ARCHIVED' => ['label' => 'Parishioner archived', 'category' => 'records'],
         'PARISHIONER_RESTORED' => ['label' => 'Parishioner restored', 'category' => 'records'],
+        'HOUSEHOLD_ADDED' => ['label' => 'Household registered', 'category' => 'records'],
+        'HOUSEHOLD_UPDATED' => ['label' => 'Household edited', 'category' => 'records'],
         'RECORD_CORRECTION_REQUESTED' => ['label' => 'Register correction sent to the priest', 'category' => 'records'],
         'RECORD_CORRECTION_REJECTED' => ['label' => 'Register correction rejected', 'category' => 'records'],
         'DOCUMENT_UPLOADED' => ['label' => 'Document uploaded again', 'category' => 'documents'],
@@ -88,6 +90,9 @@ final class AuditActions
         'APPOINTMENT_REJECTED' => ['label' => 'Appointment rejected', 'category' => 'appointments', 'alert' => true],
         'APPOINTMENT_RESCHEDULED' => ['label' => 'Appointment rescheduled', 'category' => 'appointments'],
         'APPOINTMENT_ASSIGNED' => ['label' => 'Appointment assignee changed', 'category' => 'appointments'],
+        'APPOINTMENT_REQUIREMENTS_UPDATED' => ['label' => 'Appointment requirements checked', 'category' => 'appointments'],
+        'APPOINTMENT_PAYMENT_UPDATED' => ['label' => 'Appointment fee or payment recorded', 'category' => 'offerings'],
+        'FEES_UPDATED' => ['label' => 'Appointment fees changed', 'category' => 'offerings'],
 
         'CHAPEL_CREATED' => ['label' => 'Chapel added (waiting for PPC)', 'category' => 'community'],
         'CHAPEL_UPDATED' => ['label' => 'Chapel edited', 'category' => 'community'],

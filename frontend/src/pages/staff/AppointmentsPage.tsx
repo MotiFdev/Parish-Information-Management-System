@@ -6,7 +6,7 @@ import { btnSecondary, cardClass, inputClass } from '../../components/ui/styles'
 import { useSonas } from '../../features/parishioner/useSonas'
 import { AppointmentDialog } from '../../features/staff/appointments/AppointmentDialogs'
 import { AppointmentDrawer } from '../../features/staff/appointments/AppointmentDrawer'
-import { decide, useAssignees, useStaffAppointments, type Decision } from '../../features/staff/appointments/appointmentsApi'
+import { decide, savePayment, saveRequirements, useAssignees, useStaffAppointments, type Decision } from '../../features/staff/appointments/appointmentsApi'
 import { eventTypes, holdsTime, type EventType } from '../../features/staff/appointments/appointmentsData'
 import { Calendar } from '../../features/staff/appointments/Calendar'
 import { noQueueFilters } from '../../features/staff/appointments/queueFilters'
@@ -216,6 +216,25 @@ export default function AppointmentsPage() {
             onReject={() => setDialog('reject')}
             onReschedule={() => setDialog('reschedule')}
             onAssign={() => setDialog('assign')}
+            onRequirements={async (received) => {
+              try {
+                replace(await saveRequirements(open.id, received))
+              } catch (err) {
+                toast(err instanceof ApiError && err.status !== 500 ? err.message : 'Could not save. Try again.')
+                if (err instanceof ApiError && err.status === 409) reload()
+              }
+            }}
+            onPayment={async (p) => {
+              try {
+                const result = await savePayment(open.id, p)
+                if ('errors' in result) return result.errors
+                replace(result.appointment)
+                toast(`Payment saved: ${result.appointment.fee?.status.toLowerCase() ?? 'updated'}.`)
+              } catch (err) {
+                toast(err instanceof ApiError && err.status !== 500 ? err.message : 'Could not save the payment. Try again.')
+                if (err instanceof ApiError && err.status === 409) reload()
+              }
+            }}
             onClose={() => go({ appointment: null })}
           />
         )}

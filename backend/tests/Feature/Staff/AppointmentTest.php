@@ -112,9 +112,18 @@ class AppointmentTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.status', 'Approved')
             ->assertJsonPath('data.reference_number', $a->reference_number)
-            ->assertJsonPath('data.assigned_name', 'Fr. Antonio Reyes');
+            ->assertJsonPath('data.assigned_name', 'Fr. Antonio Reyes')
+            ->assertJsonPath('data.decided_by_name', 'Liza Mercado')
+            ->assertJsonPath('data.decided_at', fn ($at) => is_string($at));
 
-        $this->getJson("/api/public/appointments/{$a->reference_number}")->assertOk()->assertJsonPath('data.status', 'Approved');
+        // The requester sees who leads it and how to prepare, but not which staff member decided.
+        $this->getJson("/api/public/appointments/{$a->reference_number}")->assertOk()
+            ->assertJsonPath('data.status', 'Approved')
+            ->assertJsonPath('data.minister', 'Fr. Antonio Reyes')
+            ->assertJsonPath('data.end_time', '09:00')
+            ->assertJsonPath('data.preparation.0', 'Arrive at least 15 minutes before Mass.')
+            ->assertJsonPath('data.review_notice', null)
+            ->assertJsonMissingPath('data.decided_by_name');
         // A public booking has no inbox to notify.
         $this->assertSame(0, Notification::where('appointment_id', $a->appointment_id)->whereNull('kind')->count());
         $this->assertTrue(AuditLog::where('action', 'APPOINTMENT_APPROVED')->where('user_id', $this->staff->user_id)->exists());
@@ -209,6 +218,42 @@ class AppointmentTest extends TestCase
             ->assertOk()->assertJsonPath('data.assigned_name', 'Liza Mercado');
 
         $this->assertSame(1, Notification::where('appointment_id', $a->appointment_id)->whereNull('kind')->count());
+    }
+
+    public function test_a_waiting_request_shows_its_requirements_and_staff_tick_them_off(): void
+    {
+        $a = $this->book([
+            'event_type' => 'Wedding Pre-interview', 'event_title' => 'Pre-interview: Mark & Bea', 'intention_category' => null, 'intention_details' => null,
+            'groom_name' => 'Mark Aquino', 'groom_contact' => '09170003301', 'bride_name' => 'Bea Gonzaga', 'bride_contact' => '09170003302',
+        ]);
+
+        $this->getJson("/api/public/appointments/{$a->reference_number}")->assertOk()
+            ->assertJsonPath('data.review_notice', config('appointments.review_notice'))
+            ->assertJsonPath('data.minister', null)
+            ->assertJsonPath('data.preparation', [])
+            ->assertJsonCount(4, 'data.requirements')
+            ->assertJsonPath('data.requirements.0.received', false);
+
+        $this->actingAs($this->staff)->postJson("/api/secretary/appointments/{$a->appointment_id}/requirements", ['received' => ['psa_birth_certificate', 'baptismal_certificate']])
+            ->assertOk()
+            ->assertJsonPath('data.requirements.0.key', 'baptismal_certificate')
+            ->assertJsonPath('data.requirements.0.received', true)
+            ->assertJsonPath('data.requirements.1.received', false)
+            ->assertJsonPath('data.requirements.2.received', true)
+            // Ticking requirements is not a decision.
+            ->assertJsonPath('data.decided_at', null);
+        $this->assertTrue(AuditLog::where('action', 'APPOINTMENT_REQUIREMENTS_UPDATED')->exists());
+
+        $this->postJson("/api/secretary/appointments/{$a->appointment_id}/requirements", ['received' => ['cenomar']])
+            ->assertUnprocessable()->assertJsonPath('errors', fn ($e) => isset($e['received.0']));
+    }
+
+    public function test_requirements_cannot_change_once_rejected(): void
+    {
+        $a = $this->book();
+        $this->actingAs($this->staff)->postJson("/api/secretary/appointments/{$a->appointment_id}/reject", ['reason' => 'The church is closed that day.'])->assertOk();
+
+        $this->postJson("/api/secretary/appointments/{$a->appointment_id}/requirements", ['received' => []])->assertConflict();
     }
 
     public function test_only_staff_can_use_the_office_endpoints(): void

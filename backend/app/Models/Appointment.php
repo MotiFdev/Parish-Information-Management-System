@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Table(name: 'appointments_and_events', key: 'appointment_id')]
 #[Fillable([
@@ -35,6 +36,14 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'event_details',
     'privacy_consent',
     'staff_remarks',
+    'decided_by_user_id',
+    'decided_at',
+    'requirements_received',
+    'assessed_amount',
+    'discount_amount',
+    'discount_reason',
+    'amount_paid',
+    'official_receipt_no',
 ])]
 class Appointment extends Model
 {
@@ -86,6 +95,11 @@ class Appointment extends Model
             'attendee_count' => 'integer',
             'event_details' => 'array',
             'privacy_consent' => 'boolean',
+            'decided_at' => 'datetime',
+            'requirements_received' => 'array',
+            'assessed_amount' => 'decimal:2',
+            'discount_amount' => 'decimal:2',
+            'amount_paid' => 'decimal:2',
         ];
     }
 
@@ -108,6 +122,97 @@ class Appointment extends Model
     public function assignedStaff(): BelongsTo
     {
         return $this->belongsTo(User::class, 'assigned_staff_id');
+    }
+
+    /**
+     * Who last approved, rejected, or rescheduled it.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function decidedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'decided_by_user_id');
+    }
+
+    /**
+     * What this event type needs before the appointment, each marked received or not.
+     *
+     * @return list<array{key: string, label: string, received: bool}>
+     */
+    public function requirementChecklist(): array
+    {
+        $received = $this->requirements_received ?? [];
+
+        return collect(self::requirementsFor($this->event_type))
+            ->map(fn (string $label, string $key) => ['key' => $key, 'label' => $label, 'received' => in_array($key, $received, true)])
+            ->values()->all();
+    }
+
+    /**
+     * @return array<string, string> key => label
+     */
+    public static function requirementsFor(string $eventType): array
+    {
+        return config("appointments.requirements.{$eventType}", []);
+    }
+
+    /**
+     * Reminders for the requester once it is approved.
+     *
+     * @return list<string>
+     */
+    public function preparation(): array
+    {
+        return array_values(config("appointments.preparation.{$this->event_type}", []));
+    }
+
+    /** What is left to pay after any discount or waiver. */
+    public function payableAmount(): float
+    {
+        return round((float) $this->assessed_amount - (float) $this->discount_amount, 2);
+    }
+
+    /** No fee, Waived, Paid, Partially paid, or Unpaid. */
+    public function paymentStatus(): string
+    {
+        $payable = $this->payableAmount();
+        $paid = round((float) $this->amount_paid, 2);
+
+        return match (true) {
+            (float) $this->assessed_amount <= 0 => 'No fee',
+            $payable <= 0 => 'Waived',
+            $paid >= $payable => 'Paid',
+            $paid > 0 => 'Partially paid',
+            default => 'Unpaid',
+        };
+    }
+
+    /**
+     * The fee as both the office and the requester see it.
+     *
+     * @return array{assessed: float, discount: float, payable: float, paid: float, balance: float, status: string, official_receipt_no: ?string}
+     */
+    public function feeSummary(): array
+    {
+        return [
+            'assessed' => (float) $this->assessed_amount,
+            'discount' => (float) $this->discount_amount,
+            'payable' => $this->payableAmount(),
+            'paid' => (float) $this->amount_paid,
+            'balance' => max(0, round($this->payableAmount() - (float) $this->amount_paid, 2)),
+            'status' => $this->paymentStatus(),
+            'official_receipt_no' => $this->official_receipt_no,
+        ];
+    }
+
+    /**
+     * The offerings line for the fee paid on it, if any.
+     *
+     * @return HasOne<Offering, $this>
+     */
+    public function feeOffering(): HasOne
+    {
+        return $this->hasOne(Offering::class, 'appointment_id');
     }
 
     /**

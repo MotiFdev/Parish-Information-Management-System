@@ -3,7 +3,9 @@
 namespace Database\Seeders;
 
 use App\Models\Chapel;
+use App\Models\Household;
 use App\Models\Parishioner;
+use App\Services\Households;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Seeder;
 
@@ -53,7 +55,9 @@ class ParishionerDirectorySeeder extends Seeder
         $chapelIds = Chapel::query()->pluck('chapel_id', 'name');
         $added = 0;
         $ids = [];
+        $homes = [];
         foreach ($this->build() as $i => $p) {
+            $homes[implode('|', [$p['address_street'], $p['address_barangay'], $p['address_city'], $p['chapel']])][] = $i;
             $p['chapel_id'] = $chapelIds[$p['chapel']] ?? null;
             $p['father_parishioner_id'] = $p['father'] !== null ? $ids[$p['father']] : null;
             $p['mother_parishioner_id'] = $p['mother'] !== null ? $ids[$p['mother']] : null;
@@ -68,6 +72,34 @@ class ParishionerDirectorySeeder extends Seeder
         }
 
         $this->command?->info("Added {$added} sample parishioners.");
+        $this->seedHouseholds($homes, $ids, $chapelIds->all());
+    }
+
+    /**
+     * One household per family address: the father heads it, the mother is his spouse, the rest are children.
+     *
+     * @param  array<string, list<int>>  $homes  address key => people, in the order they were built
+     * @param  array<int, string>  $ids  person index => parishioner id
+     * @param  array<string, int>  $chapelIds  chapel name => id
+     */
+    private function seedHouseholds(array $homes, array $ids, array $chapelIds): void
+    {
+        $households = app(Households::class);
+        foreach ($homes as $key => $members) {
+            [$street, $barangay, $city, $chapel] = explode('|', $key);
+            $household = Household::query()->firstOrCreate(
+                ['address_street' => $street, 'address_barangay' => $barangay, 'address_city' => $city],
+                ['chapel_id' => $chapelIds[$chapel] ?? null],
+            );
+            if ($household->head_parishioner_id) {
+                continue;
+            }
+            foreach ($members as $n => $i) {
+                $relationship = $n === 0 ? 'Head' : ($n === 1 ? 'Spouse' : 'Child');
+                Parishioner::query()->whereKey($ids[$i])->update(['household_id' => $household->household_id, 'relationship_to_head' => $relationship]);
+            }
+            $households->setHead($household, Parishioner::query()->find($ids[$members[0]]));
+        }
     }
 
     /**

@@ -2,7 +2,18 @@ import type { ReactNode } from 'react'
 import { Icon } from '../../../components/ui/Icon'
 import { btnPrimary, btnSecondary } from '../../../components/ui/styles'
 import { navigate } from '../../../lib/router'
-import { bornLabel, chapelName, fullName, sonaName, summary, type DirectorySona, type Parishioner } from './parishionerData'
+import {
+  bornLabel,
+  byRole,
+  chapelName,
+  fullName,
+  householdAddress,
+  sonaName,
+  summary,
+  type DirectorySona,
+  type Household,
+  type Parishioner,
+} from './parishionerData'
 
 const longDate = new Intl.DateTimeFormat('en-PH', { dateStyle: 'long' })
 
@@ -15,7 +26,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function Person({ p, role, onOpen, self }: { p?: Parishioner; role: string; onOpen: (p: Parishioner) => void; self?: boolean }) {
+export function Person({ p, role, onOpen, self }: { p?: Parishioner; role: string; onOpen: (p: Parishioner) => void; self?: boolean }) {
   if (!p)
     return (
       <div className="flex min-h-16 flex-col justify-center rounded-xl border border-dashed border-stone-300 px-3 py-2 text-sm">
@@ -52,6 +63,7 @@ interface Props {
   person: Parishioner
   all: Parishioner[]
   byId: Map<string, Parishioner>
+  households: Household[]
   sonas: DirectorySona[]
   onOpen: (p: Parishioner) => void
   onEdit: () => void
@@ -59,7 +71,9 @@ interface Props {
   onClose: () => void
 }
 
-export function ParishionerDetail({ person: p, all, byId, sonas, onOpen, onEdit, onArchive, onClose }: Props) {
+export function ParishionerDetail({ person: p, all, byId, households, sonas, onOpen, onEdit, onArchive, onClose }: Props) {
+  const home = households.find((h) => h.id === p.householdId)
+  const housemates = home ? all.filter((x) => x.householdId === home.id && x.id !== p.id).sort(byRole) : []
   const father = p.fatherId ? byId.get(p.fatherId) : undefined
   const mother = p.motherId ? byId.get(p.motherId) : undefined
   const children = all
@@ -127,6 +141,48 @@ export function ParishionerDetail({ person: p, all, byId, sonas, onOpen, onEdit,
               </div>
             ))}
           </dl>
+        </Section>
+
+        <Section title="Household">
+          {home ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <dl className="grid gap-x-6 gap-y-2.5 text-sm sm:grid-cols-2">
+                  <div>
+                    <dt className="text-stone-600">Household number</dt>
+                    <dd className="font-semibold text-stone-900 tabular-nums">{home.number}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-stone-600">Relationship to the head</dt>
+                    <dd className="font-medium text-stone-900">{p.relationship === 'Head' ? 'Head of the household' : p.relationship || 'Not recorded'}</dd>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <dt className="text-stone-600">Household address</dt>
+                    <dd className="font-medium break-words text-stone-900">{householdAddress(home)}</dd>
+                  </div>
+                </dl>
+                <button
+                  type="button"
+                  onClick={() => navigate(`/secretary/households?household=${home.id}`)}
+                  className="inline-flex min-h-11 items-center gap-1 rounded-lg px-3 text-sm font-semibold text-forest hover:bg-forest-soft"
+                >
+                  Open household
+                  <Icon name="chevronRight" className="size-4" />
+                </button>
+              </div>
+              {housemates.length > 0 && (
+                <ul aria-label="Others in this household" className="grid gap-2 sm:grid-cols-2">
+                  {housemates.map((m) => (
+                    <li key={m.id}>
+                      <Person p={m} role={m.relationship === 'Head' ? 'Head' : m.relationship || 'Member'} onOpen={onOpen} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ) : (
+            <p className="text-sm text-stone-600">Not in a household yet. Edit this record to add them to one.</p>
+          )}
         </Section>
 
         <Section title="Sacramental records">

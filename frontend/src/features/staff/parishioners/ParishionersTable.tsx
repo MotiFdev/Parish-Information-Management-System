@@ -17,6 +17,8 @@ interface Props {
   matching: number
   total: number
   byId: Map<string, Parishioner>
+  /** Household id => household number. */
+  householdNo: Map<string, string>
   sonas: DirectorySona[]
   filters: DirectoryFilters
   onFilters: (f: Partial<DirectoryFilters>) => void
@@ -28,7 +30,22 @@ interface Props {
   onEdit: (p: Parishioner) => void
 }
 
-export function ParishionersTable({ rows, matching, total, byId, sonas, filters, onFilters, onClear, page, pageSize, onPage, onView, onEdit }: Props) {
+export function ParishionersTable({
+  rows,
+  matching,
+  total,
+  byId,
+  householdNo,
+  sonas,
+  filters,
+  onFilters,
+  onClear,
+  page,
+  pageSize,
+  onPage,
+  onView,
+  onEdit,
+}: Props) {
   const sona = sonas.find((s) => s.id === filters.sonaId)
   const filtering = filters.search || filters.sonaId || filters.chapelId || filters.status !== 'active'
 
@@ -45,7 +62,7 @@ export function ParishionersTable({ rows, matching, total, byId, sonas, filters,
             type="search"
             value={filters.search}
             onChange={(e) => onFilters({ search: e.target.value })}
-            placeholder="Name, contact number, or email"
+            placeholder="Name, household number, contact, or email"
             className={`${inputClass} pl-10`}
           />
         </div>
@@ -128,6 +145,7 @@ export function ParishionersTable({ rows, matching, total, byId, sonas, filters,
               </thead>
               <tbody className="divide-y divide-stone-100">
                 {rows.map((p) => {
+                  const household = p.householdId ? householdNo.get(p.householdId) : undefined
                   const parents = [p.fatherId, p.motherId].map((id) => (id ? byId.get(id) : undefined)).filter(Boolean) as Parishioner[]
                   return (
                     <tr key={p.id} className="max-lg:grid max-lg:grid-cols-2 max-lg:gap-x-4 max-lg:gap-y-2.5 max-lg:px-5 max-lg:py-4 sm:max-lg:grid-cols-3">
@@ -137,6 +155,12 @@ export function ParishionersTable({ rows, matching, total, byId, sonas, filters,
                           {p.archived && <span className="text-xs font-semibold text-stone-600">Archived</span>}
                         </span>
                         <span className="block text-stone-600">{summary(p)}</span>
+                        {household && (
+                          <span className="block text-xs text-stone-600">
+                            <span className="font-semibold tabular-nums">{household}</span>
+                            {p.relationship && ` · ${p.relationship === 'Head' ? 'Head' : p.relationship}`}
+                          </span>
+                        )}
                       </td>
                       <td className="lg:px-3 lg:py-3">
                         <span className={cellLabel}>Sona and chapel</span>

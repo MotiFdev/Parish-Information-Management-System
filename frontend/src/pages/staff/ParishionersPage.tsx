@@ -27,7 +27,7 @@ export default function ParishionersPage() {
   const pageSize = Number(defaults.pageSize)
   const { query } = useLocation()
   const { toast } = useToast()
-  const { state, reload, put } = useDirectory()
+  const { state, reload, refresh, put } = useDirectory()
   const [filters, setFilters] = useState(noFilters)
   const [page, setPage] = useState(0)
   const [archiving, setArchiving] = useState<Parishioner | null>(null)
@@ -36,7 +36,9 @@ export default function ParishionersPage() {
   const ready = typeof state === 'object'
   const all = ready ? state.people : []
   const sonas = ready ? state.sonas : []
+  const households = ready ? state.households : []
   const byId = new Map(all.map((p) => [p.id, p]))
+  const householdNo = new Map(households.map((h) => [h.id, h.number]))
   const q = filters.search.trim().toLowerCase()
   const filtered = all
     .filter(
@@ -44,7 +46,10 @@ export default function ParishionersPage() {
         (filters.status === 'all' || (filters.status === 'archived') === p.archived) &&
         (!filters.sonaId || p.sonaId === filters.sonaId) &&
         (!filters.chapelId || p.chapelId === filters.chapelId) &&
-        (!q || [fullName(p), `${p.firstName} ${p.lastName}`, p.contact, p.email].some((v) => v.toLowerCase().includes(q))),
+        (!q ||
+          [fullName(p), `${p.firstName} ${p.lastName}`, p.contact, p.email, (p.householdId && householdNo.get(p.householdId)) || ''].some((v) =>
+            v.toLowerCase().includes(q),
+          )),
     )
     .sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName))
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize))
@@ -55,6 +60,8 @@ export default function ParishionersPage() {
   const viewing = byId.get(query.get('person') ?? '') ?? null
   const editParam = query.get('edit')
   const editing = editParam === 'new' ? 'new' : (byId.get(editParam ?? '') ?? null)
+  // ?edit=new&household=ID comes from Add member on a household.
+  const prefill = editing === 'new' ? households.find((h) => h.id === query.get('household')) : undefined
 
   const go = (params: Record<string, string>, replace = false) => {
     const p = new URLSearchParams(params)
@@ -72,7 +79,7 @@ export default function ParishionersPage() {
       reload()
       return false
     }
-    put(result.person)
+    put({ person: result.person })
     toast(archived ? `${fullName(p)} archived. Find them under Archived to restore.` : `${fullName(p)} restored to the directory.`)
     return true
   }
@@ -112,6 +119,7 @@ export default function ParishionersPage() {
             matching={filtered.length}
             total={all.length}
             byId={byId}
+            householdNo={householdNo}
             sonas={sonas}
             filters={filters}
             onFilters={(f) => {
@@ -138,6 +146,7 @@ export default function ParishionersPage() {
             person={viewing}
             all={all}
             byId={byId}
+            households={households}
             sonas={sonas}
             onOpen={(p) => go({ person: p.id }, true)}
             onEdit={() => go({ edit: viewing.id }, true)}
@@ -156,7 +165,9 @@ export default function ParishionersPage() {
           <ParishionerForm
             key={editing === 'new' ? 'new' : editing.id}
             person={editing === 'new' ? undefined : editing}
+            household={prefill}
             all={all}
+            households={households}
             sonas={sonas}
             onCancel={() => (editing === 'new' ? close() : go({ person: editing.id }, true))}
             onSave={async (input) => {
@@ -166,7 +177,10 @@ export default function ParishionersPage() {
                 toast(result.message)
                 return
               }
-              put(result.person)
+              put({ person: result.person })
+              // Joining or leaving a household as its head changes the household and the old head's record too.
+              const before = editing === 'new' ? undefined : editing
+              if (result.person.relationship === 'Head' || before?.relationship === 'Head') refresh()
               toast(editing === 'new' ? `${fullName(result.person)} added to the directory.` : `Saved changes to ${fullName(result.person)}.`)
               go({ person: result.person.id }, true)
             }}

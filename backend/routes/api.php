@@ -35,6 +35,8 @@ use App\Http\Controllers\Api\Staff\AnnouncementController as StaffAnnouncementCo
 use App\Http\Controllers\Api\Staff\AppointmentController as StaffAppointmentController;
 use App\Http\Controllers\Api\Staff\DashboardController as StaffDashboardController;
 use App\Http\Controllers\Api\Staff\DocumentController as StaffDocumentController;
+use App\Http\Controllers\Api\Staff\FeeController as StaffFeeController;
+use App\Http\Controllers\Api\Staff\HouseholdController as StaffHouseholdController;
 use App\Http\Controllers\Api\Staff\ParishionerController as StaffParishionerController;
 use App\Http\Controllers\Api\Staff\RecordRequestController as StaffRecordRequestController;
 use App\Http\Controllers\Api\Staff\ReportController as StaffReportController;
@@ -79,6 +81,7 @@ Route::prefix('public')->group(function () {
 
     Route::controller(PublicAppointmentController::class)->prefix('appointments')->group(function () {
         Route::get('/availability', 'availability')->middleware('throttle:60,1,appointment-availability');
+        Route::get('/fees', 'fees')->middleware('throttle:60,1,appointment-fees');
         Route::post('/', 'store')->middleware('throttle:10,1,appointment-create');
         Route::get('/{reference}', 'show')->where('reference', '[A-Za-z0-9 -]{1,30}')->middleware('throttle:20,1,appointment-track');
     });
@@ -104,10 +107,17 @@ Route::prefix('secretary')->middleware(['auth:sanctum', 'active', 'role:secretar
         Route::post('/{appointment}/reject', 'reject')->whereUuid('appointment');
         Route::post('/{appointment}/reschedule', 'reschedule')->whereUuid('appointment');
         Route::post('/{appointment}/assign', 'assign')->whereUuid('appointment');
+        Route::post('/{appointment}/requirements', 'requirements')->whereUuid('appointment');
+        Route::post('/{appointment}/payment', 'payment')->whereUuid('appointment');
     });
 
     Route::get('/dashboard', [StaffDashboardController::class, 'show']);
     Route::get('/reports', [StaffReportController::class, 'show']);
+
+    Route::controller(StaffFeeController::class)->prefix('fees')->group(function () {
+        Route::get('/', 'index');
+        Route::put('/', 'update');
+    });
 
     Route::controller(StaffSettingsController::class)->prefix('settings')->group(function () {
         Route::get('/', 'show');
@@ -137,6 +147,11 @@ Route::prefix('secretary')->middleware(['auth:sanctum', 'active', 'role:secretar
         Route::patch('/{parishioner}', 'update')->whereUuid('parishioner');
         Route::post('/{parishioner}/archive', 'archive')->whereUuid('parishioner');
         Route::post('/{parishioner}/restore', 'restore')->whereUuid('parishioner');
+    });
+
+    Route::controller(StaffHouseholdController::class)->prefix('households')->group(function () {
+        Route::post('/', 'store');
+        Route::patch('/{household}', 'update')->whereNumber('household');
     });
 
     Route::controller(StaffSacramentalRecordController::class)->prefix('sacramental-records')->group(function () {

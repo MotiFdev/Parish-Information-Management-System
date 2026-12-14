@@ -104,4 +104,22 @@
   #certificate-print {
     border: 0;
   }
+
+  /* An approved appointment prints its booking slip (BookingSlip.tsx), a document laid out for paper; nothing else on the page prints. */
+  body:has(#booking-slip-print) * {
+    visibility: hidden;
+  }
+  body:has(#booking-slip-print) #booking-slip-print,
+  body:has(#booking-slip-print) #booking-slip-print * {
+    visibility: visible;
+  }
+  body:has(#booking-slip-print) {
+    background: white;
+  }
+  #booking-slip-print {
+    position: absolute;
+    inset: 0 0 auto 0;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
 }

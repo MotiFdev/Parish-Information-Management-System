@@ -4,6 +4,8 @@ import { btnPrimary, btnSecondary } from '../../../components/ui/styles'
 import { StatusBadge } from '../../parishioner/home/StatusBadge'
 import { conflictsWith, holdsTime, placeLine, sonaShort, type Appointment } from './appointmentsData'
 import { whenOf } from './calendarDates'
+import type { PaymentInput } from './appointmentsApi'
+import { StatusDetails } from './StatusDetails'
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -34,10 +36,12 @@ interface Props {
   onReject: () => void
   onReschedule: () => void
   onAssign: () => void
+  onRequirements: (received: string[]) => Promise<void>
+  onPayment: (p: PaymentInput) => Promise<Partial<Record<keyof PaymentInput, string>> | void>
   onClose: () => void
 }
 
-export function AppointmentDrawer({ appointment: a, all, onApprove, onReject, onReschedule, onAssign, onClose }: Props) {
+export function AppointmentDrawer({ appointment: a, all, onApprove, onReject, onReschedule, onAssign, onRequirements, onPayment, onClose }: Props) {
   const president = a.president
   const clash = holdsTime(a) ? conflictsWith(a, a.start, all) : []
 
@@ -77,25 +81,7 @@ export function AppointmentDrawer({ appointment: a, all, onApprove, onReject, on
           </section>
         )}
 
-        <Section title="Schedule">
-          <Pairs
-            rows={[
-              [a.status === 'Approved' ? 'Scheduled' : 'Requested', whenOf(a.start)],
-              ['Assigned to', a.assigned ?? (holdsTime(a) ? 'Not assigned yet' : 'Not assigned')],
-              ['Requested', whenOf(a.requestedAt)],
-            ]}
-          />
-          {a.status === 'Rejected' && a.rejectionReason && (
-            <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
-              <span className="font-semibold">Rejected:</span> {a.rejectionReason}
-            </p>
-          )}
-          {a.remarks && (
-            <p className="mt-3 rounded-lg bg-ivory px-3 py-2 text-sm text-stone-800">
-              <span className="font-semibold">Told the requester:</span> {a.remarks}
-            </p>
-          )}
-        </Section>
+        <StatusDetails appointment={a} onRequirements={onRequirements} onPayment={onPayment} />
 
         <Section title="Venue">
           <Pairs

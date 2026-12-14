@@ -37,7 +37,7 @@ class OfferingController extends Controller
         $start = CarbonImmutable::createFromFormat('!Y-m', $data['from'], $tz);
         $end = CarbonImmutable::createFromFormat('!Y-m', $data['to'], $tz)->addMonth();
 
-        $rows = Offering::query()->with('recordedBy')
+        $rows = Offering::query()->with(['recordedBy', 'appointment'])
             ->where('received_on', '>=', $start->toDateString())->where('received_on', '<', $end->toDateString())
             ->orderByDesc('received_on')->orderByDesc('created_at')
             ->get();
@@ -64,6 +64,9 @@ class OfferingController extends Controller
     #[OA\Patch(path: '/api/offerings/{offering}', summary: 'Edit an offering', tags: ['Offerings'], responses: [new OA\Response(response: 200, description: 'The entry'), new OA\Response(response: 422, description: 'Invalid')])]
     public function update(Request $request, Offering $offering): JsonResponse
     {
+        if ($refused = $this->fromAppointment($offering)) {
+            return $refused;
+        }
         /** @var User $me */
         $me = $request->user();
         $before = $offering->only(['category', 'description', 'amount', 'received_on']);
@@ -79,12 +82,26 @@ class OfferingController extends Controller
             $this->audit->log('OFFERING_UPDATED', 'offerings', $offering->offering_id, $me, [...$this->auditDetails($offering), 'changes' => $changes]);
         }
 
-        return response()->json(['offering' => $this->present($offering->load('recordedBy')), 'categories' => $this->categories()]);
+        return response()->json(['offering' => $this->present($offering->load(['recordedBy', 'appointment'])), 'categories' => $this->categories()]);
+    }
+
+    /** A fee paid on an appointment follows that appointment's payment, so it isn't edited here. */
+    private function fromAppointment(Offering $offering): ?JsonResponse
+    {
+        if ($offering->appointment_id === null) {
+            return null;
+        }
+        $reference = $offering->appointment()->value('reference_number');
+
+        return response()->json(['message' => "This is the fee paid on appointment {$reference}. Change it from that appointment’s payment in Appointments & Events."], 409);
     }
 
     #[OA\Delete(path: '/api/offerings/{offering}', summary: 'Delete an offering entered by mistake', tags: ['Offerings'], responses: [new OA\Response(response: 204, description: 'Deleted')])]
     public function destroy(Request $request, Offering $offering): JsonResponse
     {
+        if ($refused = $this->fromAppointment($offering)) {
+            return $refused;
+        }
         /** @var User $me */
         $me = $request->user();
         $details = $this->auditDetails($offering);
@@ -135,6 +152,8 @@ class OfferingController extends Controller
             'received_on' => $o->received_on->toDateString(),
             'recorded_by' => DisplayName::of($o->recordedBy),
             'recorded_at' => $o->created_at?->toIso8601String(),
+            // Set for a fee paid on an appointment; such lines are read-only here.
+            'appointment_reference' => $o->appointment?->reference_number,
         ];
     }
 

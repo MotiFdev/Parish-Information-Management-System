@@ -5,20 +5,24 @@ namespace App\Http\Controllers\Api\Staff;
 use App\Enums\ApprovalStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Chapel;
+use App\Models\Household;
 use App\Models\Parishioner;
 use App\Models\SacramentalRecord;
 use App\Models\Sona;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\Households;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use OpenApi\Attributes as OA;
 
 /**
  * The parish directory for staff: personal details, address with Sona and
- * chapel, and the father and mother links that make up the family tree.
+ * chapel, the household they live in, and the father and mother links that
+ * make up the family tree.
  * Records are archived, never deleted, so sacramental records and family
  * links stay intact. People first written down from a register book may lack
  * an address or birth date; editing them doesn't force those fields until
@@ -33,29 +37,32 @@ class ParishionerController extends Controller
         'contact_number' => 'contact_number', 'email' => 'email',
         'address_street' => 'address_street', 'address_barangay' => 'address_barangay', 'address_city' => 'address_city',
         'chapel_id' => 'chapel_id', 'father_id' => 'father_parishioner_id', 'mother_id' => 'mother_parishioner_id',
+        'household_id' => 'household_id', 'relationship_to_head' => 'relationship_to_head',
     ];
 
     /** Required for a new record; on an existing one only once it has a value. */
     private const REQUIRED_ONCE_KNOWN = ['sex', 'date_of_birth', 'place_of_birth', 'address_street', 'address_barangay', 'address_city', 'chapel_id'];
 
-    public function __construct(private AuditLogger $audit) {}
+    public function __construct(private AuditLogger $audit, private Households $households) {}
 
     #[OA\Get(
         path: '/api/secretary/parishioners',
-        summary: 'The whole directory (archived included), with each person’s register entries, and the Sonas and chapels',
+        summary: 'The whole directory (archived included), with each person’s register entries, the households, and the Sonas and chapels',
         description: 'One parish is small enough to load whole; the page searches and filters it.',
         tags: ['Staff'],
-        responses: [new OA\Response(response: 200, description: 'data (people) and sonas')],
+        responses: [new OA\Response(response: 200, description: 'data (people), households, and sonas')],
     )]
     public function index(): JsonResponse
     {
         $people = Parishioner::query()
-            ->with(['sacramentalRecords.sacramentType', 'spouseSacramentalRecords.sacramentType', 'chapel'])
+            ->with(['sacramentalRecords.sacramentType', 'spouseSacramentalRecords.sacramentType', 'chapel', 'household'])
             ->orderBy('last_name')->orderBy('first_name')
             ->get();
 
         return response()->json([
             'data' => $people->map(fn (Parishioner $p) => $this->present($p))->values(),
+            'households' => Household::query()->with('chapel')->orderBy('household_no')->get()
+                ->map(fn (Household $h) => HouseholdController::present($h))->values(),
             'sonas' => Sona::query()->orderBy('sona_id')->get()->map(fn (Sona $s) => [
                 'id' => (string) $s->sona_id,
                 'name' => $s->name,
@@ -70,7 +77,12 @@ class ParishionerController extends Controller
     public function store(Request $request): JsonResponse
     {
         $data = $this->validated($request, null);
-        $p = Parishioner::query()->create($this->columns($data));
+        $p = DB::transaction(function () use ($data) {
+            $p = Parishioner::query()->create($this->columns($data));
+            $this->households->memberChanged($p, null);
+
+            return $p;
+        });
 
         $this->audit->log('PARISHIONER_ADDED', 'parishioners', $p->parishioner_id, $this->me($request), ['name' => $this->nameOf($p)]);
 
@@ -86,7 +98,10 @@ class ParishionerController extends Controller
         $changed = collect($parishioner->getDirty())->keys()
             ->mapWithKeys(fn ($k) => [$k => ['from' => $this->plain($before[$k] ?? null), 'to' => $this->plain($parishioner->getAttribute($k))]])
             ->all();
-        $parishioner->save();
+        DB::transaction(function () use ($parishioner, $before) {
+            $parishioner->save();
+            $this->households->memberChanged($parishioner, $before['household_id'] ?? null);
+        });
 
         if ($changed) {
             $this->audit->log('PARISHIONER_UPDATED', 'parishioners', $parishioner->parishioner_id, $this->me($request), [
@@ -149,6 +164,8 @@ class ParishionerController extends Controller
             'chapel_id' => [$required('chapel_id'), 'integer', Rule::exists('chapels', 'chapel_id')->where('approval_status', ApprovalStatus::Approved->value)],
             'father_id' => $parent,
             'mother_id' => $parent,
+            'household_id' => ['nullable', 'integer', Rule::exists('households', 'household_id')],
+            'relationship_to_head' => ['nullable', 'required_with:household_id', Rule::in(Household::RELATIONSHIPS)],
         ], [
             'first_name.required' => 'Enter the first name.',
             'last_name.required' => 'Enter the last name.',
@@ -165,6 +182,9 @@ class ParishionerController extends Controller
             'chapel_id.exists' => 'Choose a chapel from the list.',
             'father_id.exists' => 'That person is no longer in the directory.',
             'mother_id.exists' => 'That person is no longer in the directory.',
+            'household_id.exists' => 'That household is no longer in the directory.',
+            'relationship_to_head.required_with' => 'Choose what this person is to the household head.',
+            'relationship_to_head.in' => 'Choose a relationship from the list.',
         ]);
 
         $this->checkParents($data, $current);
@@ -241,13 +261,17 @@ class ParishionerController extends Controller
             $value = $data[$field];
             $out[$column] = is_string($value) ? (trim($value) === '' ? null : trim($value)) : $value;
         }
+        // Leaving a household clears what they were to its head.
+        if (array_key_exists('household_id', $out) && $out['household_id'] === null) {
+            $out['relationship_to_head'] = null;
+        }
 
         return $out;
     }
 
     private function fresh(Parishioner $p): Parishioner
     {
-        return $p->fresh(['sacramentalRecords.sacramentType', 'spouseSacramentalRecords.sacramentType', 'chapel']);
+        return $p->fresh(['sacramentalRecords.sacramentType', 'spouseSacramentalRecords.sacramentType', 'chapel', 'household']);
     }
 
     /**
@@ -284,6 +308,9 @@ class ParishionerController extends Controller
             'sona_id' => $p->chapel ? (string) $p->chapel->sona_id : null,
             'father_id' => $p->father_parishioner_id,
             'mother_id' => $p->mother_parishioner_id,
+            'household_id' => $p->household_id ? (string) $p->household_id : null,
+            'household_no' => $p->household?->household_no,
+            'relationship_to_head' => $p->relationship_to_head,
             'is_archived' => $p->is_archived,
             'sacraments' => $sacraments,
         ];

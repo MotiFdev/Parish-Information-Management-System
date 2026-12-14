@@ -4,6 +4,23 @@
 
 export type Sex = 'Female' | 'Male'
 
+/** What a member is to the household head (backend Household::RELATIONSHIPS). */
+export const RELATIONSHIPS = ['Head', 'Spouse', 'Child', 'Parent', 'Relative', 'Other'] as const
+export type Relationship = (typeof RELATIONSHIPS)[number]
+
+/** A family under one roof; members are the parishioners whose householdId points here. */
+export interface Household {
+  id: string
+  /** HH-0001, given by the system. */
+  number: string
+  headId: string | null
+  street: string
+  barangay: string
+  city: string
+  sonaId: string
+  chapelId: string
+}
+
 export interface Parishioner {
   id: string
   firstName: string
@@ -24,6 +41,9 @@ export interface Parishioner {
   chapelId: string
   fatherId: string | null
   motherId: string | null
+  householdId: string | null
+  /** '' when not in a household, or when not yet recorded. */
+  relationship: Relationship | ''
   archived: boolean
   /** Register entries naming this person, oldest first. */
   sacraments?: ParishionerSacrament[]
@@ -62,6 +82,13 @@ export const summary = (p: Pick<Parishioner, 'sex' | 'dateOfBirth'>) => {
 }
 export const bornLabel = (p: Pick<Parishioner, 'dateOfBirth'>) => (p.dateOfBirth ? `born ${p.dateOfBirth.slice(0, 4)}` : 'birth date not recorded')
 
+export const householdAddress = (h: Pick<Household, 'street' | 'barangay' | 'city'>) => [h.street, h.barangay, h.city].filter(Boolean).join(', ')
+
 export const sonaName = (all: DirectorySona[], id: string) => all.find((s) => s.id === id)?.name ?? ''
 export const chapelName = (all: DirectorySona[], sonaId: string, chapelId: string) =>
   all.find((s) => s.id === sonaId)?.chapels.find((c) => c.id === chapelId)?.name ?? ''
+
+const roleOrder = ['Head', 'Spouse', 'Child', 'Parent', 'Relative', 'Other', '']
+/** Head first, then spouse, children, and the rest; oldest first within each. */
+export const byRole = (a: Parishioner, b: Parishioner) =>
+  roleOrder.indexOf(a.relationship) - roleOrder.indexOf(b.relationship) || (a.dateOfBirth || '9999').localeCompare(b.dateOfBirth || '9999')

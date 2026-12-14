@@ -1,5 +1,7 @@
 import { sonas } from '../../parishioner/sampleData'
+import type { FeeSummary } from '../../fees/feesApi'
 import { chapelById } from '../chapelData'
+import { timeOf, whenOf } from './calendarDates'
 
 // The appointment shape the staff portal works with. The Appointments & Events
 // page fills it from the API (see appointmentsApi.ts); the sample list below
@@ -10,6 +12,13 @@ export const eventTypes: EventType[] = ['Mass Intention', 'House Blessing', 'Wed
 export type VenueType = 'Parish Church' | 'Chapel' | "Client's Home"
 export type AppointmentStatus = 'Pending' | 'Approved' | 'Rejected' | 'Cancelled'
 export type IntentionCategory = 'Thanksgiving' | 'Souls of the Departed' | 'Healing' | 'Special Intention'
+
+/** Something the office needs before the appointment, and whether it has arrived. */
+export interface Requirement {
+  key: string
+  label: string
+  received: boolean
+}
 
 export interface Appointment {
   id: string
@@ -28,6 +37,8 @@ export interface Appointment {
   houseAddress?: string
   /** ISO timestamp of the approved or requested start. */
   start: string
+  /** ISO timestamp it ends; absent on the dashboard's sample list. */
+  end?: string
   intention?: { category: IntentionCategory; names: string }
   attendees?: number
   notes?: string
@@ -40,6 +51,15 @@ export interface Appointment {
   rejectionReason?: string
   /** ISO timestamp the request was sent. */
   requestedAt: string
+  /** Who last approved, rejected, or rescheduled it, and when (ISO). */
+  decidedBy?: string
+  decidedAt?: string
+  /** What this event type needs in advance; empty when nothing. */
+  requirements?: Requirement[]
+  /** Reminders the requester sees once it is approved. */
+  preparation?: string[]
+  /** The fee set at booking, any discount, and what has been paid. */
+  fee?: FeeSummary
 }
 
 const t = (day: number, hhmm: string, month = 11) => `2026-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}T${hhmm}:00+08:00`
@@ -90,6 +110,9 @@ export function placeLine(a: Appointment) {
   if (a.venue === "Client's Home") return `Home${sona}`
   return 'Parish Church'
 }
+
+/** "Sat, Nov 14, 8:00 AM to 9:00 AM" */
+export const timeRange = (a: Pick<Appointment, 'start' | 'end'>) => (a.end ? `${whenOf(a.start)} to ${timeOf(a.end)}` : whenOf(a.start))
 
 /** Rejected and cancelled appointments hold no time. */
 export const holdsTime = (a: Appointment) => a.status === 'Pending' || a.status === 'Approved'

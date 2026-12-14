@@ -1,6 +1,7 @@
 import { api } from '../../../lib/api'
+import type { FeeSummary } from '../../fees/feesApi'
 import type { Appointment, AppointmentStatus } from '../sampleData'
-import { formatSlot } from './slots'
+import { formatSlot, fromKey, timeLabel } from './slots'
 
 /** An appointment as the public site gets it; no contact details, since the reference number opens it. */
 interface ApiAppointment {
@@ -11,7 +12,15 @@ interface ApiAppointment {
   venue: string
   date: string
   time: string
+  end_time: string
   staff_remarks: string | null
+  minister: string | null
+  decided_at: string | null
+  requirements: Array<{ key: string; label: string; received: boolean }>
+  preparation: string[]
+  review_notice: string | null
+  fee: FeeSummary
+  created_at: string | null
 }
 
 /** What Book Appointment sends, in the API's field names. */
@@ -46,6 +55,14 @@ const toAppointment = (a: ApiAppointment): Appointment => ({
   schedule: formatSlot({ date: a.date, time: a.time }),
   status: a.status,
   staffRemarks: a.staff_remarks,
+  when: `${fromKey(a.date).toLocaleDateString('en-PH', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}, ${timeLabel(a.time)} to ${timeLabel(a.end_time)}`,
+  minister: a.minister,
+  submittedAt: a.created_at,
+  decidedAt: a.decided_at,
+  requirements: a.requirements,
+  preparation: a.preparation,
+  reviewNotice: a.review_notice,
+  fee: a.fee,
 })
 
 /** Sends a booking. Rejects with an ApiError (422 for invalid input or a time that was just taken). */

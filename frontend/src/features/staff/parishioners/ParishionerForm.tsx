@@ -2,9 +2,27 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { Field } from '../../../components/ui/Field'
 import { Icon } from '../../../components/ui/Icon'
 import { btnPrimary, btnSecondary, inputClass } from '../../../components/ui/styles'
-import { bornLabel, fullName, type DirectorySona, type Parishioner, type Sex } from './parishionerData'
+import {
+  bornLabel,
+  fullName,
+  householdAddress,
+  RELATIONSHIPS,
+  type DirectorySona,
+  type Household,
+  type Parishioner,
+  type Relationship,
+  type Sex,
+} from './parishionerData'
 
 export type ParishionerInput = Omit<Parishioner, 'id' | 'archived' | 'sacraments'>
+
+const addressOf = (h: Household) => ({
+  street: h.street,
+  barangay: h.barangay,
+  city: h.city,
+  sonaId: h.sonaId,
+  chapelId: h.chapelId,
+})
 
 const blank: ParishionerInput = {
   firstName: '',
@@ -23,12 +41,14 @@ const blank: ParishionerInput = {
   chapelId: '',
   fatherId: null,
   motherId: null,
+  householdId: null,
+  relationship: '',
 }
 
 type Key = keyof ParishionerInput
 type Errors = Partial<Record<Key, string>>
 
-function Group({ title, children }: { title: string; children: ReactNode }) {
+export function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <fieldset className="border-t border-stone-100 px-5 py-5 first:border-t-0">
       <legend className="sr-only">{title}</legend>
@@ -41,7 +61,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** Search the directory and pick one person; shows the choice with Change and Remove once picked. */
-function PersonPicker({
+export function PersonPicker({
   id,
   label,
   value,
@@ -49,6 +69,7 @@ function PersonPicker({
   onChange,
   error,
   hint,
+  empty = 'No one by that name. Add the parent first, then link them here.',
 }: {
   id: string
   label: string
@@ -57,6 +78,8 @@ function PersonPicker({
   onChange: (id: string | null) => void
   error?: string
   hint?: string
+  /** Shown when nothing matches. */
+  empty?: string
 }) {
   const [q, setQ] = useState('')
   const chosen = options.find((o) => o.id === value)
@@ -110,7 +133,88 @@ function PersonPicker({
                   </li>
                 ))
               ) : (
-                <li className="px-3 py-2.5 text-sm text-stone-600">No one by that name. Add the parent first, then link them here.</li>
+                <li className="px-3 py-2.5 text-sm text-stone-600">{empty}</li>
+              )}
+            </ul>
+          )}
+        </>
+      )}
+    </Field>
+  )
+}
+
+/** Search households by number, head, or address, and pick one. */
+function HouseholdPicker({
+  value,
+  households,
+  byId,
+  onChange,
+  error,
+}: {
+  value: string | null
+  households: Household[]
+  byId: Map<string, Parishioner>
+  onChange: (h: Household | null) => void
+  error?: string
+}) {
+  const [q, setQ] = useState('')
+  const chosen = households.find((h) => h.id === value)
+  const head = (h: Household) => (h.headId && byId.get(h.headId) ? fullName(byId.get(h.headId)!) : 'No head recorded')
+  const query = q.trim().toLowerCase()
+  const matches =
+    query.length >= 2 ? households.filter((h) => [h.number, head(h), householdAddress(h)].some((v) => v.toLowerCase().includes(query))).slice(0, 6) : []
+
+  return (
+    <Field label="Household" htmlFor="pf-householdId" error={error} hint={chosen ? undefined : 'Optional. Register the household first under Households.'}>
+      {chosen ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-stone-300 bg-white px-3 py-2">
+          <span id="pf-householdId" className="min-w-0 flex-1 text-[15px] text-stone-900">
+            <span className="font-semibold tabular-nums">{chosen.number}</span> <span className="text-stone-600">· {head(chosen)}</span>
+            <span className="block text-sm text-stone-600">{householdAddress(chosen)}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => onChange(null)}
+            aria-label="Change household"
+            className="inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-semibold text-forest hover:bg-forest-soft"
+          >
+            Change
+          </button>
+        </div>
+      ) : (
+        <>
+          <input
+            id="pf-householdId"
+            type="search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Household number, head, or street"
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? 'pf-householdId-error' : 'pf-householdId-hint'}
+            className={inputClass}
+          />
+          {query.length >= 2 && (
+            <ul aria-label="Matching households" className="mt-1 max-h-56 overflow-y-auto rounded-lg border border-stone-200 bg-white">
+              {matches.length ? (
+                matches.map((h) => (
+                  <li key={h.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onChange(h)
+                        setQ('')
+                      }}
+                      className="flex min-h-11 w-full flex-col justify-center px-3 py-1.5 text-left text-sm hover:bg-forest-soft"
+                    >
+                      <span className="font-medium text-stone-900">
+                        <span className="tabular-nums">{h.number}</span> · {head(h)}
+                      </span>
+                      <span className="text-stone-600">{householdAddress(h)}</span>
+                    </button>
+                  </li>
+                ))
+              ) : (
+                <li className="px-3 py-2.5 text-sm text-stone-600">No household matches. Register it under Households first.</li>
               )}
             </ul>
           )}
@@ -122,7 +226,10 @@ function PersonPicker({
 
 interface Props {
   person?: Parishioner
+  /** Prefills a new record's household, e.g. from Add member on a household. */
+  household?: Household
   all: Parishioner[]
+  households: Household[]
   sonas: DirectorySona[]
   /** Saves; resolves with the server's errors when it refuses. */
   onSave: (input: ParishionerInput) => Promise<Errors | void>
@@ -131,13 +238,21 @@ interface Props {
 
 // Add and Edit share this form (section 4.3: personal details and family tree;
 // the address includes Sona and Chapel).
-export function ParishionerForm({ person, all, sonas, onSave, onCancel }: Props) {
-  const [form, setForm] = useState<ParishionerInput>(person ? { ...person } : blank)
+export function ParishionerForm({ person, household: prefill, all, households, sonas, onSave, onCancel }: Props) {
+  const [form, setForm] = useState<ParishionerInput>(() => {
+    if (person) return { ...person }
+    if (!prefill) return blank
+    return { ...blank, ...addressOf(prefill), householdId: prefill.id }
+  })
   const [errors, setErrors] = useState<Errors>({})
   const [saving, setSaving] = useState(false)
   const today = new Date().toISOString().slice(0, 10)
   const sona = sonas.find((s) => s.id === form.sonaId)
   const others = all.filter((p) => p.id !== person?.id)
+  const byId = new Map(all.map((p) => [p.id, p]))
+  const home = households.find((h) => h.id === form.householdId)
+  const sameAddress = home && (['street', 'barangay', 'city', 'chapelId'] as const).every((k) => form[k] === addressOf(home)[k])
+  const currentHead = home?.headId && home.headId !== person?.id ? byId.get(home.headId) : undefined
 
   const set = <K extends Key>(k: K, v: ParishionerInput[K]) => {
     setForm((f) => ({ ...f, [k]: v }))
@@ -172,6 +287,7 @@ export function ParishionerForm({ person, all, sonas, onSave, onCancel }: Props)
       city: need('city', 'Enter the city or municipality.'),
       sonaId: need('sonaId', 'Choose the Sona.'),
       chapelId: need('chapelId', 'Choose the chapel.'),
+      relationship: form.householdId && !form.relationship ? 'Choose what this person is to the household head.' : undefined,
       fatherId: olderThan(father) ? undefined : 'The father must be born before this parishioner.',
       motherId: olderThan(mother) ? undefined : 'The mother must be born before this parishioner.',
     }
@@ -187,7 +303,17 @@ export function ParishionerForm({ person, all, sonas, onSave, onCancel }: Props)
     }
   }
 
-  const text = (k: Key, label: string, opts: { required?: boolean; type?: string; autoComplete?: string; hint?: string; className?: string } = {}) => (
+  const text = (
+    k: Key,
+    label: string,
+    opts: {
+      required?: boolean
+      type?: string
+      autoComplete?: string
+      hint?: string
+      className?: string
+    } = {},
+  ) => (
     <Field label={label} htmlFor={`pf-${k}`} required={opts.required} error={errors[k]} hint={opts.hint} className={opts.className}>
       <input
         id={`pf-${k}`}
@@ -224,9 +350,17 @@ export function ParishionerForm({ person, all, sonas, onSave, onCancel }: Props)
 
       <div className="relative min-h-0 flex-1 overflow-y-auto">
         <Group title="Name">
-          {text('firstName', 'First name', { required: true, autoComplete: 'given-name' })}
-          {text('middleName', 'Middle name', { autoComplete: 'additional-name' })}
-          {text('lastName', 'Last name', { required: true, autoComplete: 'family-name' })}
+          {text('firstName', 'First name', {
+            required: true,
+            autoComplete: 'given-name',
+          })}
+          {text('middleName', 'Middle name', {
+            autoComplete: 'additional-name',
+          })}
+          {text('lastName', 'Last name', {
+            required: true,
+            autoComplete: 'family-name',
+          })}
           {text('suffix', 'Suffix', { hint: 'Jr., Sr., III' })}
         </Group>
 
@@ -257,19 +391,35 @@ export function ParishionerForm({ person, all, sonas, onSave, onCancel }: Props)
               </p>
             )}
           </fieldset>
-          {text('dateOfBirth', 'Date of birth', { required: needed('dateOfBirth'), type: 'date' })}
-          {text('placeOfBirth', 'Place of birth', { required: needed('placeOfBirth'), className: 'sm:col-span-2' })}
+          {text('dateOfBirth', 'Date of birth', {
+            required: needed('dateOfBirth'),
+            type: 'date',
+          })}
+          {text('placeOfBirth', 'Place of birth', {
+            required: needed('placeOfBirth'),
+            className: 'sm:col-span-2',
+          })}
         </Group>
 
         <Group title="Contact">
-          {text('contact', 'Contact number', { type: 'tel', autoComplete: 'tel' })}
+          {text('contact', 'Contact number', {
+            type: 'tel',
+            autoComplete: 'tel',
+          })}
           {text('email', 'Email', { type: 'email', autoComplete: 'email' })}
         </Group>
 
         <Group title="Address">
-          {text('street', 'Street or purok', { required: needed('street'), autoComplete: 'address-line1', className: 'sm:col-span-2' })}
+          {text('street', 'Street or purok', {
+            required: needed('street'),
+            autoComplete: 'address-line1',
+            className: 'sm:col-span-2',
+          })}
           {text('barangay', 'Barangay', { required: needed('barangay') })}
-          {text('city', 'City or municipality', { required: needed('city'), autoComplete: 'address-level2' })}
+          {text('city', 'City or municipality', {
+            required: needed('city'),
+            autoComplete: 'address-level2',
+          })}
           <Field label="Sona" htmlFor="pf-sonaId" required={needed('chapelId')} error={errors.sonaId}>
             <select
               id="pf-sonaId"
@@ -309,6 +459,74 @@ export function ParishionerForm({ person, all, sonas, onSave, onCancel }: Props)
                 ))}
             </select>
           </Field>
+        </Group>
+
+        <Group title="Household">
+          <div className="sm:col-span-2">
+            <HouseholdPicker
+              value={form.householdId}
+              households={households}
+              byId={byId}
+              error={errors.householdId}
+              onChange={(h) => {
+                set('householdId', h?.id ?? null)
+                if (!h) return set('relationship', '')
+                // A new member usually lives at the household's address; fill it in when none is entered yet.
+                if (!form.street && !form.barangay) setForm((f) => ({ ...f, ...addressOf(h) }))
+              }}
+            />
+          </div>
+          {home && (
+            <>
+              <Field
+                label="Relationship to the head"
+                htmlFor="pf-relationship"
+                required
+                error={errors.relationship}
+                hint={form.relationship === 'Head' && currentHead ? `${fullName(currentHead)} will no longer be the head.` : undefined}
+              >
+                <select
+                  id="pf-relationship"
+                  value={form.relationship}
+                  onChange={(e) => set('relationship', e.target.value as Relationship | '')}
+                  aria-invalid={errors.relationship ? true : undefined}
+                  aria-describedby={
+                    errors.relationship ? 'pf-relationship-error' : form.relationship === 'Head' && currentHead ? 'pf-relationship-hint' : undefined
+                  }
+                  className={inputClass}
+                >
+                  <option value="">Choose a relationship</option>
+                  {RELATIONSHIPS.map((r) => (
+                    <option key={r} value={r}>
+                      {r === 'Head' ? 'Head of the household' : r}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              {!sameAddress && (
+                <div className="flex items-end">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForm((f) => ({ ...f, ...addressOf(home) }))
+                      setErrors((e) => ({
+                        ...e,
+                        street: undefined,
+                        barangay: undefined,
+                        city: undefined,
+                        sonaId: undefined,
+                        chapelId: undefined,
+                      }))
+                    }}
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 font-semibold text-forest hover:bg-forest-soft"
+                  >
+                    <Icon name="mapPin" className="size-4" />
+                    Use the household’s address
+                  </button>
+                </div>
+              )}
+            </>
+          )}
         </Group>
 
         <Group title="Family tree">

@@ -12,6 +12,8 @@ export interface Offering {
   received_on: string
   recorded_by: string | null
   recorded_at: string | null
+  /** Set for a fee paid on an appointment; change it from that appointment instead. */
+  appointment_reference: string | null
 }
 
 export interface OfferingInput {

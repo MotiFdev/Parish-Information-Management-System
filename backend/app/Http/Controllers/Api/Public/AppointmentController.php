@@ -8,8 +8,10 @@ use App\Enums\IntentionCategory;
 use App\Enums\VenueType;
 use App\Http\Controllers\Controller;
 use App\Models\Appointment;
+use App\Models\ServiceFee;
 use App\Services\AuditLogger;
 use App\Services\OfficeNotifier;
+use App\Support\DisplayName;
 use App\Support\PhoneNumber;
 use App\Support\ReferenceNumber;
 use Carbon\CarbonImmutable;
@@ -83,6 +85,17 @@ class AppointmentController extends Controller
             'times' => $times,
             'taken' => $taken,
         ]);
+    }
+
+    #[OA\Get(
+        path: '/api/public/appointments/fees',
+        summary: 'The parish fee for each appointment type, in pesos',
+        tags: ['Public'],
+        responses: [new OA\Response(response: 200, description: 'event_type and amount for each type')],
+    )]
+    public function fees(): JsonResponse
+    {
+        return response()->json(['data' => ServiceFee::schedule()]);
     }
 
     #[OA\Post(
@@ -187,6 +200,8 @@ class AppointmentController extends Controller
                 'attendee_count' => $data['attendee_count'] ?? null,
                 'event_details' => $details ?: null,
                 'privacy_consent' => true,
+                // The fee is fixed at booking, so a later change to the fee list doesn't move it.
+                'assessed_amount' => ServiceFee::for($data['event_type']),
             ]);
         });
 
@@ -213,7 +228,7 @@ class AppointmentController extends Controller
     public function show(string $reference): JsonResponse
     {
         $number = ReferenceNumber::normalize($reference, ReferenceNumber::APPOINTMENT);
-        $appointment = $number ? Appointment::query()->with('chapel.sona')->where('reference_number', $number)->first() : null;
+        $appointment = $number ? Appointment::query()->with(['chapel.sona', 'assignedStaff.role'])->where('reference_number', $number)->first() : null;
         abort_if($appointment === null, 404, 'No appointment has this reference number.');
 
         return response()->json(['data' => $this->present($appointment)]);
@@ -285,13 +300,15 @@ class AppointmentController extends Controller
 
     /**
      * What the requester sees. Anyone holding the reference number can read
-     * this, so the requester's contact details and house address stay out.
+     * this, so the requester's contact details and house address stay out, and
+     * so does which staff member decided: the requester hears from the parish office.
      *
      * @return array<string, mixed>
      */
     private function present(Appointment $a): array
     {
         $local = $a->scheduled_start->copy()->setTimezone(self::timezone());
+        $approved = $a->status === AppointmentStatus::Approved;
 
         return [
             'reference_number' => $a->reference_number,
@@ -308,6 +325,7 @@ class AppointmentController extends Controller
             'chapel_name' => $a->chapel?->name,
             'date' => $local->toDateString(),
             'time' => $local->format('H:i'),
+            'end_time' => $a->scheduled_end->copy()->setTimezone(self::timezone())->format('H:i'),
             'scheduled_start' => $a->scheduled_start->toIso8601String(),
             'scheduled_end' => $a->scheduled_end->toIso8601String(),
             'intention_category' => $a->intention_category?->value,
@@ -315,6 +333,13 @@ class AppointmentController extends Controller
             'attendee_count' => $a->attendee_count,
             'notes' => $a->event_details['notes'] ?? null,
             'staff_remarks' => $a->staff_remarks,
+            // Who leads it is settled only once it is approved.
+            'minister' => $approved ? DisplayName::of($a->assignedStaff) : null,
+            'decided_at' => $a->decided_at?->toIso8601String(),
+            'requirements' => $a->requirementChecklist(),
+            'preparation' => $approved ? $a->preparation() : [],
+            'review_notice' => $a->status === AppointmentStatus::Pending ? config('appointments.review_notice') : null,
+            'fee' => $a->feeSummary(),
             'created_at' => $a->created_at?->toIso8601String(),
         ];
     }

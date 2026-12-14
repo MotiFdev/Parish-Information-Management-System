@@ -15,6 +15,7 @@ import {
   type StaffPrefKey,
   type StaffSettings,
 } from '../../features/staff/settings/settingsApi'
+import { FeesPanel } from '../../features/staff/settings/FeesPanel'
 import { prefOptions } from '../../features/staff/settingsData'
 import { StaffLayout } from '../../layouts/StaffLayout'
 import { ApiError } from '../../lib/api'
@@ -26,6 +27,7 @@ const PATH = '/secretary/settings'
 const sections = [
   { id: 'notifications', label: 'Notifications' },
   { id: 'defaults', label: 'System defaults' },
+  { id: 'fees', label: 'Appointment fees' },
 ]
 
 type DefaultsForm = StaffDefaults & { officeHours: string }
@@ -276,6 +278,8 @@ function SettingsPanels({ initial }: { initial: StaffSettings }) {
             </PanelActions>
           </form>
         </Panel>
+
+        <FeesPanel />
       </div>
     </div>
   )

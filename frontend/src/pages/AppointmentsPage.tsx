@@ -4,6 +4,7 @@ import { Field } from '../components/ui/Field'
 import { Icon } from '../components/ui/Icon'
 import { PageBanner } from '../components/ui/PageBanner'
 import { btnPrimary, btnSecondary, cardClass, chipClass, inputClass } from '../components/ui/styles'
+import { pesos, useFees } from '../features/fees/feesApi'
 import { bookAppointment } from '../features/parishioner/appointments/appointmentsApi'
 import { SlotPicker } from '../features/parishioner/appointments/SlotPicker'
 import { apiVenue, formatSlot, useAvailability, type Slot, type VenueType } from '../features/parishioner/appointments/slots'
@@ -71,6 +72,7 @@ const fieldOrder = [
 
 export default function AppointmentsPage() {
   const { sonas, failed: sonasFailed } = useSonas()
+  const { fees } = useFees()
   const { query } = useLocation()
   const topRef = useRef<HTMLDivElement>(null)
 
@@ -112,6 +114,8 @@ export default function AppointmentsPage() {
   const showSona = form.venueType !== 'Parish Church'
   const availability = useAvailability(form.venueType, chapelId)
   const venueLabel = form.venueType === 'Chapel' ? (chapel?.name ?? 'Chapel') : form.venueType
+  // The fee follows the chosen type at once (client revision: "automatic naay amount").
+  const fee = fees?.find((f) => f.event_type === form.eventType)?.amount
 
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => {
     setForm((f) => ({ ...f, [key]: value }))
@@ -271,6 +275,18 @@ export default function AppointmentsPage() {
                   </label>
                 ))}
               </div>
+              <p
+                aria-live="polite"
+                className="mt-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-xl border border-stone-200 bg-ivory/60 px-4 py-3"
+              >
+                <span className="text-sm font-medium text-stone-700">Fee for {form.eventType}</span>
+                <span className="font-semibold text-stone-900 tabular-nums">
+                  {fee === undefined ? 'Loading…' : fee > 0 ? pesos.format(fee) : 'No fee'}
+                </span>
+                {fee !== undefined && fee > 0 && (
+                  <span className="w-full text-xs text-stone-600">Paid at the parish office once your appointment is confirmed. Ask for an official receipt.</span>
+                )}
+              </p>
               <Field label="Event title" htmlFor="title" required error={err('title')} hint="Suggested from the event type; you can change it." className="mt-4">
                 <input id="title" value={title} maxLength={150} onChange={(e) => set('title', e.target.value)} className={inputClass} {...aria('title')} />
               </Field>

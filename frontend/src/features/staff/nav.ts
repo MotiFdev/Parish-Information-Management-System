@@ -12,6 +12,7 @@ export const staffNav: PortalNavGroup[] = [
     items: [
       { label: 'Record Requests', href: '/secretary/requests', icon: 'file' },
       { label: 'Parishioners', href: '/secretary/parishioners', icon: 'users' },
+      { label: 'Households', href: '/secretary/households', icon: 'home' },
       { label: 'Sacramental Records', href: '/secretary/sacraments', icon: 'book' },
       { label: 'Documents', href: '/secretary/documents', icon: 'paperclip' },
     ],
