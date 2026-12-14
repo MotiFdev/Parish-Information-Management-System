@@ -122,7 +122,10 @@ export function useDirectory() {
     let cancelled = false
     api<DirectoryResponse>('/api/secretary/parishioners')
       .then((r) => !cancelled && setResult({ attempt, value: toDirectory(r) }))
-      .catch(() => !cancelled && setResult({ attempt, value: 'error' }))
+      .catch((e) => {
+        console.error('Could not load the parishioner directory:', e)
+        if (!cancelled) setResult({ attempt, value: 'error' })
+      })
     return () => {
       cancelled = true
     }
