@@ -6,7 +6,7 @@ import { btnPrimary, btnSecondary, cardClass } from '../../components/ui/styles'
 import { OfferingsLedger } from '../../features/offerings/OfferingsLedger'
 import { ReportBuilder, type PeriodPreset } from '../../features/priest/reports/ReportBuilder'
 import { ReportPreview } from '../../features/priest/reports/ReportPreview'
-import { ReportChart, ReportTable } from '../../features/priest/reports/ReportParts'
+import { ReportChart, ReportSections, ReportTable } from '../../features/priest/reports/ReportParts'
 import { ReportSummary } from '../../features/priest/reports/ReportSummary'
 import { reportCsv, type Report, type ReportConfig, type ReportType } from '../../features/priest/reports/reportData'
 import { useServerReport } from '../../features/priest/reports/useServerReport'
@@ -67,7 +67,8 @@ export default function ReportsPage() {
   const state = preview !== 'ready' ? preview : error && !report ? 'error' : !report && valid ? 'loading' : 'ready'
   // Parishioners, offerings entered, or sacraments recorded: the sacramental total is the last column.
   const counted = report?.total ? Number(report.total[type === 'Sacramental' ? report.total.length - 1 : 1]) : 0
-  const hasRows = state === 'ready' && !!report && report.rows.length > 0 && counted > 0
+  // A period with spending but no income still has a Financial report to show.
+  const hasRows = state === 'ready' && !!report && ((report.rows.length > 0 && counted > 0) || (report.summary?.expense_entries ?? 0) > 0)
   const exportable = hasRows
 
   const fileName = (ext: string) =>
@@ -147,14 +148,14 @@ export default function ReportsPage() {
                 {type === 'Demographic'
                   ? 'No parishioners in the directory yet'
                   : type === 'Financial'
-                    ? 'No offerings recorded in this period'
+                    ? 'No income or expenses recorded in this period'
                     : 'Nothing recorded in this period'}
               </p>
               <p className="mt-1 text-sm text-stone-600">
                 {type === 'Demographic'
                   ? 'The office adds parishioners from the Parishioners page.'
                   : type === 'Financial'
-                    ? 'Add entries in the offerings ledger below, or choose a longer period.'
+                    ? 'Add offerings in the ledger below, or choose a longer period. The parish office records expenses.'
                     : 'Choose a longer period.'}
               </p>
             </div>
@@ -200,6 +201,7 @@ export default function ReportsPage() {
             </header>
             <div className="px-5 py-3">
               <ReportTable report={report} />
+              <ReportSections report={report} />
             </div>
           </section>
           {/* Print-only sheet: a clean single-page report without the dashboard chrome. */}

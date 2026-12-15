@@ -21,7 +21,7 @@ final class AuditActions
         'appointments' => 'Appointments',
         'community' => 'Chapels, officers & events',
         'announcements' => 'Announcements',
-        'offerings' => 'Offerings & fees',
+        'offerings' => 'Offerings, expenses & fees',
         'system' => 'Security, backups & exports',
     ];
 
@@ -54,6 +54,7 @@ final class AuditActions
         'DOCUMENT_ADDED' => ['label' => 'Document uploaded by the secretary', 'category' => 'documents'],
         'DOCUMENT_LINKED' => ['label' => 'Document filed to a different record', 'category' => 'documents'],
         'CERTIFICATE_RELEASED' => ['label' => 'Certificate released', 'category' => 'certificates'],
+        'CERTIFICATE_PRINTED' => ['label' => 'Certificate printed or saved as PDF', 'category' => 'certificates'],
         'RECORD_CORRECTED' => ['label' => 'Register entry corrected', 'category' => 'records'],
         'SACRAMENTAL_RECORD_ADDED' => ['label' => 'Register entry added', 'category' => 'records'],
         'ANNOUNCEMENT_CREATED' => ['label' => 'Announcement written', 'category' => 'announcements'],
@@ -93,6 +94,10 @@ final class AuditActions
         'APPOINTMENT_REQUIREMENTS_UPDATED' => ['label' => 'Appointment requirements checked', 'category' => 'appointments'],
         'APPOINTMENT_PAYMENT_UPDATED' => ['label' => 'Appointment fee or payment recorded', 'category' => 'offerings'],
         'FEES_UPDATED' => ['label' => 'Appointment fees changed', 'category' => 'offerings'],
+        'EXPENSE_RECORDED' => ['label' => 'Expense recorded', 'category' => 'offerings'],
+        'EXPENSE_UPDATED' => ['label' => 'Expense edited', 'category' => 'offerings'],
+        'EXPENSE_DELETED' => ['label' => 'Expense deleted', 'category' => 'offerings', 'alert' => true],
+        'FUND_ALLOCATION_UPDATED' => ['label' => 'Fund allocation changed', 'category' => 'offerings'],
 
         'CHAPEL_CREATED' => ['label' => 'Chapel added (waiting for PPC)', 'category' => 'community'],
         'CHAPEL_UPDATED' => ['label' => 'Chapel edited', 'category' => 'community'],

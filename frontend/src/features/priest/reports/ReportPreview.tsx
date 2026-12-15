@@ -1,5 +1,5 @@
 import { parish } from '../../parishioner/sampleData'
-import { ReportChart, ReportTable } from './ReportParts'
+import { ReportChart, ReportSections, ReportTable } from './ReportParts'
 import type { Report } from './reportData'
 
 const today = new Intl.DateTimeFormat('en-PH', { dateStyle: 'long', timeZone: 'Asia/Manila' })
@@ -29,6 +29,7 @@ export function ReportPreview({ report: r, preparedBy, className = '' }: Props) 
       </figure>
       <div className="mt-6">
         <ReportTable report={r} />
+        <ReportSections report={r} />
       </div>
     </article>
   )

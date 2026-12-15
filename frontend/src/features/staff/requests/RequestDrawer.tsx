@@ -56,6 +56,8 @@ export interface DrawerActions {
   onSendToPriest: () => void
   onReady: () => void
   onComplete: () => void
+  /** Opens the signed certificate to print or save as PDF. */
+  onCertificate: () => void
   onClose: () => void
 }
 
@@ -275,6 +277,13 @@ export function RequestDrawer({ request: r, actions: a, busy = false }: { reques
   const canSend = allVerified && registerOk && detailsOk
 
   let nextStep: ReactNode
+  // Approved, ready, and completed requests print their signed certificate from the linked register entry.
+  const certificateButton = r.registerLinked ? (
+    <button type="button" onClick={a.onCertificate} disabled={busy} className={btnSecondary}>
+      <Icon name="file" className="size-4.5" />
+      Print or download certificate
+    </button>
+  ) : null
   let footer: ReactNode = null
   if (r.status === 'Pending') {
     nextStep = <p>Nobody has started on this request. Starting assigns it to you and moves it to Under Verification.</p>
@@ -350,21 +359,28 @@ export function RequestDrawer({ request: r, actions: a, busy = false }: { reques
     nextStep = (
       <p>
         Approved and signed {when(r.decidedAt)}
-        {r.decidedBy ? ` by ${r.decidedBy}` : ''}. Release the certificate when it is printed; the requester is told it is ready.
+        {r.decidedBy ? ` by ${r.decidedBy}` : ''}. Print the certificate, then mark it ready; the requester is told it is ready.
+        {!r.registerLinked && ' To print it here, link the request to its entry in the digital register.'}
       </p>
     )
     footer = (
-      <button type="button" onClick={a.onReady} disabled={busy} className={btnPrimary}>
-        Mark ready for collection
-      </button>
+      <>
+        {certificateButton}
+        <button type="button" onClick={a.onReady} disabled={busy} className={btnPrimary}>
+          Mark ready for collection
+        </button>
+      </>
     )
   } else if (r.status === 'Ready for Collection') {
     nextStep = <p>Ready since {when(r.readyAt)}. Mark it completed when the requester collects the certificate.</p>
     footer = (
-      <button type="button" onClick={a.onComplete} disabled={busy} className={btnPrimary}>
-        <Icon name="check" className="size-4.5" />
-        Mark completed
-      </button>
+      <>
+        {certificateButton}
+        <button type="button" onClick={a.onComplete} disabled={busy} className={btnPrimary}>
+          <Icon name="check" className="size-4.5" />
+          Mark completed
+        </button>
+      </>
     )
   } else if (r.status === 'Rejected') {
     nextStep = (
@@ -375,6 +391,7 @@ export function RequestDrawer({ request: r, actions: a, busy = false }: { reques
     )
   } else {
     nextStep = <p>Completed {when(r.completedAt)}. The certificate was collected.</p>
+    footer = certificateButton
   }
 
   return (

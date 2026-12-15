@@ -75,10 +75,31 @@ class ReportTest extends TestCase
             ->assertOk()
             ->assertJsonPath('report.rows.0', ['Sunday collection', 2, 20000, '87.0%'])
             ->assertJsonPath('report.rows.1', ['Wedding stole fee', 1, 3000, '13.0%'])
-            ->assertJsonPath('report.total', ['Total', 3, 23000, '100%'])
+            ->assertJsonPath('report.total', ['Total income', 3, 23000, '100%'])
             ->assertJsonPath('report.period', 'September 2026 to November 2026');
 
         $this->report(['type' => 'financial', 'from' => '2026-11', 'to' => '2026-12'])->assertUnprocessable()->assertJsonValidationErrors('from');
+    }
+
+    public function test_the_financial_report_shows_spending_per_fund_against_its_share(): void
+    {
+        Offering::factory()->create(['category' => 'Sunday collection', 'amount' => 20000, 'received_on' => '2026-10-04']);
+        Offering::factory()->create(['category' => 'Donation', 'amount' => 5000, 'received_on' => '2026-08-15']);
+        $this->actingAs($this->staff)->postJson('/api/secretary/expenses', ['fund_key' => 'utilities', 'description' => 'Meralco bill', 'amount' => 3500, 'spent_on' => '2026-10-10'])->assertCreated();
+        $this->postJson('/api/secretary/expenses', ['fund_key' => 'personnel', 'description' => 'Honoraria', 'amount' => 1000, 'spent_on' => '2026-08-30'])->assertCreated();
+
+        $this->actingAs($this->priest);
+        $this->report(['type' => 'financial', 'from' => '2026-09', 'to' => '2026-11'])
+            ->assertOk()
+            ->assertJsonPath('report.title', 'Income and expenses')
+            ->assertJsonPath('report.sections.0.title', 'Expenses by fund')
+            ->assertJsonPath('report.sections.0.rows.1', ['Electricity, Water and Utilities', '15%', 3000, 3500, -500])
+            ->assertJsonPath('report.sections.0.total', ['Total', '100%', 20000, 3500, 16500])
+            ->assertJsonPath('report.summary.income', 20000)
+            ->assertJsonPath('report.summary.expenses', 3500)
+            ->assertJsonPath('report.summary.net', 16500)
+            // Everything up to the end of November, August included.
+            ->assertJsonPath('report.summary.fund_balance', 20500);
     }
 
     public function test_the_sacramental_report_and_bad_options(): void

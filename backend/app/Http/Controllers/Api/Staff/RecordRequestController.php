@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\OfficeNotifier;
 use App\Services\RecordRequests;
+use App\Services\SacramentalRegister;
 use App\Support\DisplayName;
 use Closure;
 use Illuminate\Http\JsonResponse;
@@ -269,6 +270,60 @@ class RecordRequestController extends Controller
 
             return ['CERTIFICATE_RELEASED', ['from' => 'Ready for Collection', 'to' => 'Completed']];
         });
+    }
+
+    #[OA\Get(
+        path: '/api/secretary/record-requests/{request}/certificate',
+        summary: 'The certificate to print for an approved request: its register entry and the priest who signed',
+        tags: ['Staff'],
+        responses: [new OA\Response(response: 200, description: 'Certificate'), new OA\Response(response: 409, description: 'Not approved yet, or no register entry linked')],
+    )]
+    public function certificate(RecordRequest $recordRequest, SacramentalRegister $register): JsonResponse
+    {
+        if ($refused = $this->notPrintable($recordRequest)) {
+            return $refused;
+        }
+        $recordRequest->loadMissing(['approvedByPriest', 'record' => fn ($q) => $q->with(SacramentalRegister::relations())]);
+
+        return response()->json([
+            'request_number' => $recordRequest->request_number,
+            'request_type' => $recordRequest->request_type->value,
+            'purpose' => $recordRequest->purpose,
+            'requested_by' => $recordRequest->client_full_name,
+            'signed_by' => DisplayName::of($recordRequest->approvedByPriest),
+            'signed_at' => $recordRequest->decided_at?->toIso8601String(),
+            'entry' => $register->present($recordRequest->record),
+        ]);
+    }
+
+    #[OA\Post(path: '/api/secretary/record-requests/{request}/certificate/printed', summary: 'Note in the audit log that the certificate was printed or saved as PDF', tags: ['Staff'], responses: [new OA\Response(response: 204, description: 'Logged')])]
+    public function certificatePrinted(Request $request, RecordRequest $recordRequest): JsonResponse
+    {
+        if ($refused = $this->notPrintable($recordRequest)) {
+            return $refused;
+        }
+        $how = $request->validate(['as' => ['required', Rule::in(['print', 'pdf'])]])['as'];
+        /** @var User $me */
+        $me = $request->user();
+        $this->audit->log('CERTIFICATE_PRINTED', 'record_requests', $recordRequest->request_id, $me, [
+            'subject' => "{$recordRequest->request_number} · {$recordRequest->recordType?->name} certificate",
+            'note' => $how === 'pdf' ? 'Saved as PDF' : 'Printed',
+        ]);
+
+        return response()->json(null, 204);
+    }
+
+    /** A certificate is printed only once the priest approved the request and it points at an entry in the digital register. */
+    private function notPrintable(RecordRequest $r): ?JsonResponse
+    {
+        if (! in_array($r->status, [RecordRequestStatus::Approved, RecordRequestStatus::ReadyForCollection, RecordRequestStatus::Completed], true)) {
+            return response()->json(['message' => 'The certificate can be printed once the priest approves the request.'], 409);
+        }
+        if ($r->record_id === null) {
+            return response()->json(['message' => 'Link this request to its entry in the digital register before printing the certificate.'], 409);
+        }
+
+        return null;
     }
 
     /** Being checked by staff and not yet sent to the priest. */

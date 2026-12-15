@@ -2,15 +2,17 @@
 
 namespace App\Services;
 
+use App\Models\Expense;
 use App\Models\Offering;
 use App\Models\Parishioner;
 use App\Models\Sona;
+use App\Support\FundAllocation;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 
 /**
  * The parish priest's reports (section 4.2): who is in the parish directory,
- * and the offerings and fees received. The sacramental counts are the staff
+ * and the money received and spent. The sacramental counts are the staff
  * report's (StaffReports::sacramentalCounts). Same shape as the staff reports.
  */
 class ParishReports
@@ -103,35 +105,75 @@ class ParishReports
     }
 
     /**
-     * Offerings and fees received in the month range, by category, largest first.
+     * Money received in the month range by category, largest first, and money
+     * spent by fund, against each fund's share of what came in.
      *
      * @return array<string, mixed>
      */
     public function financial(string $from, string $to): array
     {
         [$start, $end, $months] = $this->staff->months($from, $to);
+        [$startDay, $endDay] = [$start->toDateString(), $end->toDateString()];
 
         $byCategory = Offering::query()
-            ->where('received_on', '>=', $start->toDateString())->where('received_on', '<', $end->toDateString())
+            ->where('received_on', '>=', $startDay)->where('received_on', '<', $endDay)
             ->groupBy('category')
             ->selectRaw('category, count(*) as entries, sum(amount) as amount')
             ->get()
             ->map(fn ($r) => ['label' => $r->category, 'entries' => (int) $r->entries, 'amount' => round((float) $r->amount, 2)])
             ->sortByDesc('amount')
             ->values();
-        $total = round($byCategory->sum('amount'), 2);
-        $share = fn (float $n) => $total > 0 ? number_format($n / $total * 100, 1).'%' : '0%';
+        $income = round($byCategory->sum('amount'), 2);
+        $share = fn (float $n) => $income > 0 ? number_format($n / $income * 100, 1).'%' : '0%';
+
+        $spentByFund = Expense::query()
+            ->where('spent_on', '>=', $startDay)->where('spent_on', '<', $endDay)
+            ->groupBy('fund_key')
+            ->selectRaw('fund_key, max(fund_name) as fund_name, count(*) as entries, sum(amount) as amount')
+            ->get()->toBase()->keyBy('fund_key');
+        $expenses = round((float) $spentByFund->sum('amount'), 2);
+
+        $funds = FundAllocation::funds();
+        $allocated = FundAllocation::split($income, $funds);
+        $fundRows = collect($funds)->map(function (array $f) use ($allocated, $spentByFund) {
+            $spent = round((float) ($spentByFund->get($f['key'])->amount ?? 0), 2);
+
+            return [$f['name'], rtrim(rtrim(number_format($f['percent'], 2), '0'), '.').'%', $allocated[$f['key']], $spent, round($allocated[$f['key']] - $spent, 2)];
+        });
+        // Spending charged to a fund since removed from the allocation still counts.
+        foreach ($spentByFund->except(array_column($funds, 'key')) as $row) {
+            $spent = round((float) $row->amount, 2);
+            $fundRows->push(["{$row->fund_name} (removed)", '—', 0.0, $spent, -$spent]);
+        }
+
+        $receivedToDate = (float) Offering::query()->where('received_on', '<', $endDay)->sum('amount');
+        $spentToDate = (float) Expense::query()->where('spent_on', '<', $endDay)->sum('amount');
 
         return [
-            'title' => 'Offerings and fees',
+            'title' => 'Income and expenses',
             'period' => $this->staff->periodLabel($months),
             'months' => $months->count(),
-            'note' => 'By the day the money was received, as entered in the offerings ledger.',
-            'columns' => ['Category', 'Entries', 'Amount', 'Share'],
+            'note' => 'Income by the day it was received (offerings ledger); expenses by the day they were paid (expenses ledger). Each fund’s share uses the parish office’s current fund allocation.',
+            'columns' => ['Income category', 'Entries', 'Amount', 'Share'],
             'rows' => $byCategory->map(fn ($c) => [$c['label'], $c['entries'], $c['amount'], $share($c['amount'])])->values(),
-            'total' => ['Total', $byCategory->sum('entries'), $total, $total > 0 ? '100%' : '0%'],
+            'total' => ['Total income', $byCategory->sum('entries'), $income, $income > 0 ? '100%' : '0%'],
             'money' => [2],
-            'chart' => ['title' => 'Amount per category', 'kind' => 'bars', 'money' => true, 'items' => $byCategory->map(fn ($c) => ['label' => $c['label'], 'value' => $c['amount']])->values()],
+            'chart' => ['title' => 'Income per category', 'kind' => 'bars', 'money' => true, 'items' => $byCategory->map(fn ($c) => ['label' => $c['label'], 'value' => $c['amount']])->values()],
+            'sections' => [[
+                'title' => 'Expenses by fund',
+                'columns' => ['Fund', 'Share', 'Allocated', 'Spent', 'Remaining'],
+                'rows' => $fundRows->values(),
+                'total' => ['Total', '100%', $income, $expenses, round($income - $expenses, 2)],
+                'money' => [2, 3, 4],
+            ]],
+            'summary' => [
+                'income' => $income,
+                'expenses' => $expenses,
+                'expense_entries' => (int) $spentByFund->sum('entries'),
+                'net' => round($income - $expenses, 2),
+                'opening_balance' => FundAllocation::openingBalance(),
+                'fund_balance' => round(FundAllocation::openingBalance() + $receivedToDate - $spentToDate, 2),
+            ],
         ];
     }
 }

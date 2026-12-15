@@ -27,6 +27,7 @@ export const staffNav: PortalNavGroup[] = [
       },
       { label: 'Announcements', href: '/secretary/announcements', icon: 'pin' },
       { label: 'Offerings', href: '/secretary/offerings', icon: 'wallet' },
+      { label: 'Collections & Funds', href: '/secretary/finance', icon: 'chart' },
     ],
   },
   {

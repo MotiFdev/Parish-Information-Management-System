@@ -21,6 +21,8 @@ class ParishSetting extends Model
         // AI Record Search: results below ai_min_score are hidden; ai_strong_score and above read as a strong match.
         'ai_min_score' => '0.45',
         'ai_strong_score' => '0.75',
+        // Collections & Funds: pesos on hand before the first ledger entry. The fund split itself is in App\Support\FundAllocation.
+        'opening_balance' => '0.00',
     ];
 
     public static function value(string $key): string

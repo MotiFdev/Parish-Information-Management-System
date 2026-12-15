@@ -9,7 +9,7 @@ export type PeriodPreset = 'last12' | 'year' | 'custom'
 const types: { value: ReportType; hint: string }[] = [
   { value: 'Demographic', hint: 'Parishioners by Sona, age group, or sex' },
   { value: 'Sacramental', hint: 'Baptisms, confirmations, marriages, and burials per month' },
-  { value: 'Financial', hint: 'Offerings and fees by category, from the offerings ledger' },
+  { value: 'Financial', hint: 'Income by category and expenses by fund, from the offerings and expenses ledgers' },
 ]
 
 interface Props {

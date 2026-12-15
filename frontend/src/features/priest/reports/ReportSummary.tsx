@@ -1,6 +1,6 @@
 import { StatTile } from '../../../components/ui/StatTile'
 import type { IconName } from '../../../components/ui/Icon'
-import { number, peso } from './reportFormat'
+import { number, peso, pesoExact } from './reportFormat'
 import type { Report, ReportConfig } from './reportData'
 
 interface Stat {
@@ -39,6 +39,21 @@ function stats(r: Report, c: ReportConfig): Stat[] {
         value: common?.label ?? 'None',
         note: common ? `${number.format(common.value)}, ${share(common.value, grand)} of the total` : '',
       },
+    ]
+  }
+
+  if (c.type === 'Financial' && r.summary) {
+    const s = r.summary
+    return [
+      { icon: 'download', label: 'Total collected', value: pesoExact.format(s.income), note: r.period },
+      { icon: 'upload', label: 'Total spent', value: pesoExact.format(s.expenses), note: `${number.format(s.expense_entries)} ${s.expense_entries === 1 ? 'expense' : 'expenses'}` },
+      {
+        icon: 'chart',
+        label: s.net < 0 ? 'Net deficit' : 'Net surplus',
+        value: pesoExact.format(Math.abs(s.net)),
+        note: s.net < 0 ? 'Spent more than came in' : 'Income less expenses',
+      },
+      { icon: 'wallet', label: 'Fund balance', value: pesoExact.format(s.fund_balance), note: 'At the end of the period' },
     ]
   }
 

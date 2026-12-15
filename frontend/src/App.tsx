@@ -44,6 +44,7 @@ import StaffAnnouncementsPage from './pages/staff/AnnouncementsPage'
 import StaffAiSearchPage from './pages/staff/AiSearchPage'
 import StaffReportsPage from './pages/staff/ReportsPage'
 import StaffOfferingsPage from './pages/staff/OfferingsPage'
+import StaffFinancePage from './pages/staff/FinancePage'
 import StaffSettingsPage from './pages/staff/SettingsPage'
 import PriestDashboard from './pages/priest/PriestDashboard'
 import AppointmentsPage from './pages/AppointmentsPage'
@@ -139,6 +140,8 @@ function Routes() {
             <StaffAiSearchPage />
           ) : pathname === '/secretary/offerings' ? (
             <StaffOfferingsPage />
+          ) : pathname === '/secretary/finance' ? (
+            <StaffFinancePage />
           ) : pathname === '/secretary/reports' ? (
             <StaffReportsPage />
           ) : pathname === '/secretary/settings' ? (

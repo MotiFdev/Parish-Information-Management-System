@@ -6,6 +6,7 @@ import { ErrorState, LoadingState } from '../../components/ui/DataState'
 import { Drawer } from '../../components/ui/Drawer'
 import { btnSecondary, cardClass } from '../../components/ui/styles'
 import { DocProblemDialog, RequirementDialog, ReturnDetailsDialog } from '../../features/staff/requests/RequestDialogs'
+import { RequestCertificate } from '../../features/staff/requests/RequestCertificate'
 import { RequestDrawer } from '../../features/staff/requests/RequestDrawer'
 import { runStep, useOfficeRequests, type Step } from '../../features/staff/requests/requestsApi'
 import { noFilters, type Filters, type OfficeRequest, type RequestDoc } from '../../features/staff/requests/requestsData'
@@ -39,6 +40,7 @@ export default function RecordRequestsPage() {
   const [returnFor, setReturnFor] = useState<OfficeRequest | null>(null)
   const [confirm, setConfirm] = useState<Confirm>(null)
   const [busy, setBusy] = useState(false)
+  const [certificateFor, setCertificateFor] = useState<OfficeRequest | null>(null)
 
   // The design preview switch (?preview=) still overrides what the server returned.
   const state = preview !== 'ready' ? preview : failed && !items ? 'error' : !items ? 'loading' : 'ready'
@@ -201,6 +203,7 @@ export default function RecordRequestsPage() {
               onSendToPriest: () => setConfirm({ kind: 'send', request: open }),
               onReady: () => setConfirm({ kind: 'ready', request: open }),
               onComplete: () => setConfirm({ kind: 'complete', request: open }),
+              onCertificate: () => setCertificateFor(open),
             }}
           />
         )}
@@ -258,10 +261,14 @@ export default function RecordRequestsPage() {
                 : `${u.number} completed.`,
           )
           if (ok) setConfirm(null)
+          // Released for collection: the certificate opens so it can be printed or saved straight away.
+          if (ok && kind === 'ready' && r.registerLinked) setCertificateFor(r)
         }}
       >
         {confirm && confirmCopy[confirm.kind].body(confirm.request)}
       </ConfirmDialog>
+
+      <RequestCertificate request={certificateFor} onClose={() => setCertificateFor(null)} />
     </StaffLayout>
   )
 }

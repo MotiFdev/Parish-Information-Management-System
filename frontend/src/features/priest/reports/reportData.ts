@@ -16,6 +16,27 @@ export interface ReportConfig {
   sacraments: Sacrament[]
 }
 
+/** A further table under the main one, such as Expenses by fund in the Financial report. */
+export interface ReportSection {
+  title: string
+  columns: string[]
+  rows: (string | number)[][]
+  total?: (string | number)[]
+  money?: number[]
+  textColumns?: number[]
+}
+
+/** The Financial report's money in and out, in pesos. */
+export interface FinancialSummary {
+  income: number
+  expenses: number
+  expense_entries: number
+  net: number
+  opening_balance: number
+  /** Opening balance plus all income, less all expenses, up to the end of the period. */
+  fund_balance: number
+}
+
 export interface Report {
   title: string
   period: string
@@ -31,6 +52,8 @@ export interface Report {
   /** How many months the report covers; absent for the demographic snapshot. */
   months?: number
   chart: { title: string; kind: 'bars' | 'columns'; items: { label: string; value: number }[]; money?: boolean }
+  sections?: ReportSection[]
+  summary?: FinancialSummary
 }
 
 const csvCell = (v: string | number) => {
@@ -38,6 +61,9 @@ const csvCell = (v: string | number) => {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 
+const csvTable = (t: Pick<Report, 'columns' | 'rows' | 'total'>) => [t.columns, ...t.rows, ...(t.total ? [t.total] : [])].map((row) => row.map(csvCell).join(','))
+
+/** The main table, then each further section after a blank line and its title. */
 export function reportCsv(r: Report) {
-  return [r.columns, ...r.rows, ...(r.total ? [r.total] : [])].map((row) => row.map(csvCell).join(',')).join('\r\n')
+  return [...csvTable(r), ...(r.sections ?? []).flatMap((s) => ['', csvCell(s.title), ...csvTable(s)])].join('\r\n')
 }

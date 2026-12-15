@@ -35,7 +35,10 @@ use App\Http\Controllers\Api\Staff\AnnouncementController as StaffAnnouncementCo
 use App\Http\Controllers\Api\Staff\AppointmentController as StaffAppointmentController;
 use App\Http\Controllers\Api\Staff\DashboardController as StaffDashboardController;
 use App\Http\Controllers\Api\Staff\DocumentController as StaffDocumentController;
+use App\Http\Controllers\Api\Staff\ExpenseController as StaffExpenseController;
 use App\Http\Controllers\Api\Staff\FeeController as StaffFeeController;
+use App\Http\Controllers\Api\Staff\FinanceController as StaffFinanceController;
+use App\Http\Controllers\Api\Staff\FundAllocationController as StaffFundAllocationController;
 use App\Http\Controllers\Api\Staff\HouseholdController as StaffHouseholdController;
 use App\Http\Controllers\Api\Staff\ParishionerController as StaffParishionerController;
 use App\Http\Controllers\Api\Staff\RecordRequestController as StaffRecordRequestController;
@@ -119,6 +122,19 @@ Route::prefix('secretary')->middleware(['auth:sanctum', 'active', 'role:secretar
         Route::put('/', 'update');
     });
 
+    // Collections & Funds: the monthly summary, the expenses ledger, and the fund allocation from Settings.
+    Route::get('/finance', [StaffFinanceController::class, 'show']);
+    Route::controller(StaffExpenseController::class)->prefix('expenses')->group(function () {
+        Route::get('/', 'index');
+        Route::post('/', 'store');
+        Route::patch('/{expense}', 'update')->whereUuid('expense');
+        Route::delete('/{expense}', 'destroy')->whereUuid('expense');
+    });
+    Route::controller(StaffFundAllocationController::class)->prefix('fund-allocation')->group(function () {
+        Route::get('/', 'show');
+        Route::put('/', 'update');
+    });
+
     Route::controller(StaffSettingsController::class)->prefix('settings')->group(function () {
         Route::get('/', 'show');
         Route::put('/notifications', 'updateNotifications');
@@ -174,6 +190,8 @@ Route::prefix('secretary')->middleware(['auth:sanctum', 'active', 'role:secretar
             Route::post('/{recordRequest}/send', 'send')->whereUuid('recordRequest');
             Route::post('/{recordRequest}/ready', 'ready')->whereUuid('recordRequest');
             Route::post('/{recordRequest}/complete', 'complete')->whereUuid('recordRequest');
+            Route::get('/{recordRequest}/certificate', 'certificate')->whereUuid('recordRequest');
+            Route::post('/{recordRequest}/certificate/printed', 'certificatePrinted')->whereUuid('recordRequest');
         });
     });
 });

@@ -6,6 +6,7 @@ use App\Enums\UserRole;
 use App\Models\RecordRequest;
 use App\Models\SacramentalRecord;
 use App\Models\User;
+use App\Support\DisplayName;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -106,5 +107,37 @@ class RegisterFromRequestTest extends TestCase
         $this->postJson('/api/secretary/sacramental-records', [...$entry, 'line' => '2'])
             ->assertUnprocessable()->assertJsonValidationErrors('request_id');
         $this->assertDatabaseCount('sacramental_records', 1);
+    }
+
+    public function test_the_certificate_prints_from_the_linked_entry_once_approved(): void
+    {
+        $unapproved = $this->newRegistration(approved: false);
+        $this->actingAs($this->staff)->getJson("/api/secretary/record-requests/{$unapproved->request_id}/certificate")
+            ->assertConflict()->assertJsonPath('message', 'The certificate can be printed once the priest approves the request.');
+
+        $r = $this->newRegistration();
+        $base = "/api/secretary/record-requests/{$r->request_id}";
+        $this->actingAs($this->staff)->getJson("{$base}/certificate")
+            ->assertConflict()->assertJsonPath('message', 'Link this request to its entry in the digital register before printing the certificate.');
+
+        $values = $this->getJson("{$base}/entry-draft")->json('values');
+        $this->postJson('/api/secretary/sacramental-records', [
+            'type' => 'Baptism', 'book' => '14', 'page' => '171', 'line' => '1', 'request_id' => $r->request_id,
+            'values' => [...$values, 'date_of_baptism' => '2026-10-18', 'minister' => 'Fr. Antonio Reyes'],
+        ])->assertCreated();
+        $this->postJson("{$base}/ready")->assertOk();
+
+        $this->getJson("{$base}/certificate")
+            ->assertOk()
+            ->assertJsonPath('request_number', $r->request_number)
+            ->assertJsonPath('signed_by', DisplayName::of($this->priest))
+            ->assertJsonPath('entry.type', 'Baptism')
+            ->assertJsonPath('entry.subject', 'Sofia Lopez')
+            ->assertJsonPath('entry.register', ['book' => 14, 'page' => 171, 'line' => 1]);
+
+        $this->postJson("{$base}/certificate/printed", ['as' => 'pdf'])->assertNoContent();
+        $this->assertDatabaseHas('audit_logs', ['action' => 'CERTIFICATE_PRINTED', 'record_id_affected' => $r->request_id]);
+
+        $this->actingAs($this->priest)->getJson("{$base}/certificate")->assertForbidden();
     }
 }

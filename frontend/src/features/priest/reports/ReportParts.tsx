@@ -1,4 +1,4 @@
-import type { Report } from './reportData'
+import type { Report, ReportSection } from './reportData'
 import { number, peso } from './reportFormat'
 
 // Ranked horizontal bars, one hue, value at each bar's tip: the parts are few
@@ -47,7 +47,7 @@ export function ReportChart({ report, tall }: { report: Report; tall?: boolean }
   return report.chart.kind === 'bars' ? <Bars items={report.chart.items} money={report.chart.money} /> : <Columns items={report.chart.items} tall={tall} />
 }
 
-export function ReportTable({ report: r }: { report: Report }) {
+export function ReportTable({ report: r }: { report: ReportSection & { period: string } }) {
   const cell = (v: string | number, col: number) => (typeof v === 'number' ? (r.money?.includes(col) ? peso.format(v) : number.format(v)) : v)
   const left = (col: number) => col === 0 || r.textColumns?.includes(col)
   return (
@@ -102,4 +102,14 @@ export function ReportTable({ report: r }: { report: Report }) {
       </table>
     </div>
   )
+}
+
+/** The tables after the main one, each under its own heading. */
+export function ReportSections({ report }: { report: Report }) {
+  return (report.sections ?? []).map((s) => (
+    <section key={s.title} aria-label={s.title} className="mt-6">
+      <h3 className="mb-2 font-semibold text-stone-900">{s.title}</h3>
+      <ReportTable report={{ ...s, period: report.period }} />
+    </section>
+  ))
 }

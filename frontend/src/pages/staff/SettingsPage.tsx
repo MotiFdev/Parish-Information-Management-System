@@ -16,6 +16,7 @@ import {
   type StaffSettings,
 } from '../../features/staff/settings/settingsApi'
 import { FeesPanel } from '../../features/staff/settings/FeesPanel'
+import { FundAllocationPanel } from '../../features/staff/settings/FundAllocationPanel'
 import { prefOptions } from '../../features/staff/settingsData'
 import { StaffLayout } from '../../layouts/StaffLayout'
 import { ApiError } from '../../lib/api'
@@ -28,6 +29,7 @@ const sections = [
   { id: 'notifications', label: 'Notifications' },
   { id: 'defaults', label: 'System defaults' },
   { id: 'fees', label: 'Appointment fees' },
+  { id: 'funds', label: 'Fund allocation' },
 ]
 
 type DefaultsForm = StaffDefaults & { officeHours: string }
@@ -280,6 +282,7 @@ function SettingsPanels({ initial }: { initial: StaffSettings }) {
         </Panel>
 
         <FeesPanel />
+        <FundAllocationPanel />
       </div>
     </div>
   )
