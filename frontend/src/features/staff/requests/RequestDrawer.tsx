@@ -5,6 +5,7 @@ import { StatusBadge } from '../../parishioner/home/StatusBadge'
 import { ApiError } from '../../../lib/api'
 import { navigate } from '../../../lib/router'
 import { lookUpEntry, type ElsewhereEntry, type RegisterEntry } from './requestsApi'
+import { RequestPayment, type PayInput, type ScheduleInput } from './RequestPayment'
 import { stage, type OfficeRequest, type RequestDoc } from './requestsData'
 
 const dateTime = new Intl.DateTimeFormat('en-PH', {
@@ -58,6 +59,10 @@ export interface DrawerActions {
   onComplete: () => void
   /** Opens the signed certificate to print or save as PDF. */
   onCertificate: () => void
+  /** Sets the certificate fee's payment appointment; rejects with an ApiError (422 field errors). */
+  onSchedulePayment: (s: ScheduleInput) => Promise<unknown>
+  /** Records what was paid; rejects with an ApiError (422 field errors). */
+  onRecordPayment: (p: PayInput) => Promise<unknown>
   onClose: () => void
 }
 
@@ -275,6 +280,15 @@ export function RequestDrawer({ request: r, actions: a, busy = false }: { reques
   const registerOk = r.requestType === 'New Registration' || Boolean(r.register)
   const detailsOk = !r.detailsReturned
   const canSend = allVerified && registerOk && detailsOk
+  const decided = r.status === 'Approved' || r.status === 'Ready for Collection' || r.status === 'Completed'
+  const owesFee = r.payment?.fee.status === 'Unpaid' || r.payment?.fee.status === 'Partially paid'
+  const payHint = !r.payment
+    ? ''
+    : !r.payment.schedule && r.payment.fee.status !== 'Paid'
+      ? ' Set the payment appointment for the certificate fee so the requester knows when to pay.'
+      : owesFee
+        ? ' Record the certificate fee payment before releasing it.'
+        : ''
 
   let nextStep: ReactNode
   // Approved, ready, and completed requests print their signed certificate from the linked register entry.
@@ -361,6 +375,7 @@ export function RequestDrawer({ request: r, actions: a, busy = false }: { reques
         Approved and signed {when(r.decidedAt)}
         {r.decidedBy ? ` by ${r.decidedBy}` : ''}. Print the certificate, then mark it ready; the requester is told it is ready.
         {!r.registerLinked && ' To print it here, link the request to its entry in the digital register.'}
+        {payHint}
       </p>
     )
     footer = (
@@ -372,7 +387,12 @@ export function RequestDrawer({ request: r, actions: a, busy = false }: { reques
       </>
     )
   } else if (r.status === 'Ready for Collection') {
-    nextStep = <p>Ready since {when(r.readyAt)}. Mark it completed when the requester collects the certificate.</p>
+    nextStep = (
+      <p>
+        Ready since {when(r.readyAt)}. Mark it completed when the requester collects the certificate.
+        {payHint}
+      </p>
+    )
     footer = (
       <>
         {certificateButton}
@@ -423,6 +443,19 @@ export function RequestDrawer({ request: r, actions: a, busy = false }: { reques
           <h3 className="mb-1.5 font-semibold text-forest">Next step</h3>
           {nextStep}
         </section>
+
+        {decided && r.payment && (
+          <Section title="Certificate fee">
+            <RequestPayment
+              key={`${r.payment.scheduled_at}-${r.payment.fee.paid}`}
+              payment={r.payment}
+              editable={r.status !== 'Completed'}
+              busy={busy}
+              onSchedule={a.onSchedulePayment}
+              onPay={a.onRecordPayment}
+            />
+          </Section>
+        )}
 
         {r.corrections && (
           <Section title="Requested correction">

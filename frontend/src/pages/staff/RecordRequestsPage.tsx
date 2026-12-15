@@ -204,6 +204,16 @@ export default function RecordRequestsPage() {
               onReady: () => setConfirm({ kind: 'ready', request: open }),
               onComplete: () => setConfirm({ kind: 'complete', request: open }),
               onCertificate: () => setCertificateFor(open),
+              onSchedulePayment: async (x) => {
+                const ok = await step(open, { kind: 'payment-schedule', ...x }, (u) => `Payment appointment set. ${u.client.name} sees it on their tracking page.`, {
+                  rethrow422: true,
+                })
+                if (!ok) throw new Error('not saved')
+              },
+              onRecordPayment: async (x) => {
+                const ok = await step(open, { kind: 'payment', ...x }, (u) => `Payment saved: ${u.payment?.fee.status.toLowerCase() ?? 'recorded'}.`, { rethrow422: true })
+                if (!ok) throw new Error('not saved')
+              },
             }}
           />
         )}

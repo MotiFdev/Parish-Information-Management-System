@@ -97,15 +97,32 @@ class RecordRequests
     }
 
     /**
+     * The form fields shown on the public tracking page for each record type:
+     * when and where the sacrament took place, nothing more personal.
+     *
+     * @var array<string, list<string>>
+     */
+    public const TRACKED_DETAILS = [
+        'Baptism' => ['baptismDate', 'baptismChurch'],
+        'Confirmation' => ['confirmationDate', 'confirmationPlace'],
+        'Marriage' => ['marriageDate', 'marriagePlace'],
+        'Burial' => ['burialDate', 'burialPlace'],
+    ];
+
+    /**
      * The request as the requester tracks it on the public site. Anyone holding
      * the reference number can read this, so the requester's contact details,
-     * the personal details from the form, and the register reference stay out.
+     * the personal details from the form (except the sacrament's date and
+     * place), and the register reference stay out.
      *
      * @return array<string, mixed>
      */
     public function presentForTracking(RecordRequest $r): array
     {
-        $data = Arr::except($this->present($r), ['request_id', 'client', 'details', 'register']);
+        $full = $this->present($r);
+        $data = Arr::except($full, ['request_id', 'client', 'details', 'register']);
+        $data['requested_by'] = $full['client']['name'];
+        $data['details'] = (object) Arr::only((array) $full['details'], self::TRACKED_DETAILS[$full['record_type']] ?? []);
         $data['documents'] = $data['documents']->map(fn (array $d) => [
             ...$d,
             'file' => $d['file'] ? Arr::only($d['file'], ['file_name', 'uploaded_at']) : null,
@@ -184,6 +201,7 @@ class RecordRequests
             'decided_at' => $iso($r->decided_at),
             'ready_at' => $iso($r->ready_at),
             'completed_at' => $iso($r->completed_at),
+            'payment' => $r->paymentSummary(),
         ];
     }
 

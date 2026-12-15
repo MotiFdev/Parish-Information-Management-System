@@ -194,6 +194,8 @@ Route::prefix('secretary')->middleware(['auth:sanctum', 'active', 'role:secretar
             Route::post('/{recordRequest}/send', 'send')->whereUuid('recordRequest');
             Route::post('/{recordRequest}/ready', 'ready')->whereUuid('recordRequest');
             Route::post('/{recordRequest}/complete', 'complete')->whereUuid('recordRequest');
+            Route::post('/{recordRequest}/payment-schedule', 'schedulePayment')->whereUuid('recordRequest');
+            Route::post('/{recordRequest}/payment', 'payment')->whereUuid('recordRequest');
             Route::get('/{recordRequest}/certificate', 'certificate')->whereUuid('recordRequest');
             Route::post('/{recordRequest}/certificate/printed', 'certificatePrinted')->whereUuid('recordRequest');
         });

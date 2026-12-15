@@ -125,6 +125,7 @@ export function OfferingsLedger({ from, to, period, onChanged, className = '' }:
                         Recorded by {o.recorded_by ?? 'a former user'}
                         {locked && ` · Verified by ${o.verified_by ?? 'a former user'}`}
                         {o.appointment_reference && ` · From appointment ${o.appointment_reference}`}
+                        {o.request_reference && ` · From record request ${o.request_reference}`}
                       </p>
                     </div>
                     <p className="font-semibold text-stone-900 tabular-nums sm:w-36 sm:text-right">{pesoExact.format(o.amount)}</p>
@@ -149,7 +150,7 @@ export function OfferingsLedger({ from, to, period, onChanged, className = '' }:
                           <Icon name="refresh" className="size-4.5" />
                         </button>
                       )}
-                      {!locked && !o.appointment_reference && (
+                      {!locked && !o.appointment_reference && !o.request_reference && (
                         <>
                           <button
                             type="button"

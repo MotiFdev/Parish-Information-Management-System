@@ -42,4 +42,32 @@ class ServiceFee extends Model
             config('appointments.event_types'),
         );
     }
+
+    /** The service_fees key for a record type's certificate, e.g. "Baptism certificate". */
+    public static function certificateKey(string $recordType): string
+    {
+        return "{$recordType} certificate";
+    }
+
+    /** The current certificate fee for a record type; zero when none is set. */
+    public static function forCertificate(string $recordType): string
+    {
+        return static::for(self::certificateKey($recordType));
+    }
+
+    /**
+     * The certificate fee for each record type, keyed like the fee list.
+     *
+     * @return list<array{event_type: string, amount: float}>
+     */
+    public static function certificateSchedule(): array
+    {
+        $amounts = static::query()->pluck('amount', 'event_type');
+
+        return array_map(function (string $recordType) use ($amounts) {
+            $key = self::certificateKey($recordType);
+
+            return ['event_type' => $key, 'amount' => (float) ($amounts[$key] ?? 0)];
+        }, array_keys(config('record_requests.forms')));
+    }
 }

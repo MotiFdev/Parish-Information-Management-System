@@ -7,15 +7,19 @@ use App\Enums\DocumentVerificationStatus;
 use App\Enums\RecordRequestStatus;
 use App\Enums\RecordRequestType;
 use App\Http\Controllers\Controller;
+use App\Models\Offering;
 use App\Models\RecordRequest;
 use App\Models\RequestDocument;
 use App\Models\SacramentalRecord;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\OfficeNotifier;
+use App\Services\ParishFinance;
 use App\Services\RecordRequests;
 use App\Services\SacramentalRegister;
+use App\Services\StaffReports;
 use App\Support\DisplayName;
+use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -27,7 +31,9 @@ use OpenApi\Attributes as OA;
  * Record Requests for the parish office. The workflow, enforced here:
  * Pending → (start) Under Verification → documents checked, register entry
  * found → (send) with the priest → priest approves or rejects → (ready) Ready
- * for Collection → (complete) Completed. Every step is audited and the
+ * for Collection → (complete) Completed. Once approved, the office sets the
+ * payment appointment for the certificate fee and records the payment; a
+ * certificate with a fee still owed isn't released. Every step is audited and the
  * requester is notified of the ones that concern them.
  */
 class RecordRequestController extends Controller
@@ -265,11 +271,131 @@ class RecordRequestController extends Controller
     public function complete(Request $request, RecordRequest $recordRequest): JsonResponse
     {
         return $this->change($request, $recordRequest, fn (RecordRequest $r) => $r->status === RecordRequestStatus::ReadyForCollection, function (RecordRequest $r) {
+            if ($r->owesFee()) {
+                abort(response()->json(['message' => 'Record the certificate fee payment before releasing it.', 'errors' => ['payment' => ['Record the certificate fee payment before releasing it.']]], 422));
+            }
             $r->forceFill(['status' => RecordRequestStatus::Completed, 'completed_at' => now()])->save();
             $this->requests->notify($r, "Request {$r->request_number} is complete. Thank you.");
 
             return ['CERTIFICATE_RELEASED', ['from' => 'Ready for Collection', 'to' => 'Completed']];
         });
+    }
+
+    #[OA\Post(
+        path: '/api/secretary/record-requests/{request}/payment-schedule',
+        summary: 'Set the payment appointment for the certificate fee: the fee, the day, and the hours to pay at the parish office',
+        description: 'Fields: fee (pesos), date (Y-m-d, today or later), start and end (HH:MM, parish time). Approved or ready requests only.',
+        tags: ['Staff'],
+        responses: [new OA\Response(response: 200, description: 'Scheduled'), new OA\Response(response: 409, description: 'Not approved, or already paid'), new OA\Response(response: 422, description: 'Invalid')],
+    )]
+    public function schedulePayment(Request $request, RecordRequest $recordRequest): JsonResponse
+    {
+        $today = CarbonImmutable::now(StaffReports::timezone())->toDateString();
+        $data = $request->validate([
+            'fee' => ['required', 'numeric', 'min:0', 'max:99999999.99', 'decimal:0,2'],
+            'date' => ['required', 'date_format:Y-m-d', 'after_or_equal:'.$today],
+            'start' => ['required', 'date_format:H:i'],
+            'end' => ['required', 'date_format:H:i', 'after:start'],
+        ], [
+            'fee.required' => 'Enter the certificate fee in pesos, or 0 for none.',
+            'fee.min' => 'A fee can’t be below zero.',
+            'fee.decimal' => 'Use at most two decimal places.',
+            'date.required' => 'Choose the day to pay.',
+            'date.after_or_equal' => 'Choose today or a later day.',
+            'start.required' => 'Choose the start time.',
+            'end.required' => 'Choose the end time.',
+            'end.after' => 'The end time must be after the start time.',
+        ]);
+
+        return $this->change($request, $recordRequest, fn (RecordRequest $r) => $this->payable($r) && $r->paid_at === null, function (RecordRequest $r) use ($data) {
+            $fee = round((float) $data['fee'], 2);
+            if ($fee < round((float) $r->amount_paid, 2)) {
+                abort(response()->json(['message' => 'The fee can’t be less than what was already paid.', 'errors' => ['fee' => ['The fee can’t be less than the ₱'.number_format((float) $r->amount_paid, 2).' already paid.']]], 422));
+            }
+            $before = $r->paymentSummary()['schedule'];
+            $r->forceFill([
+                'fee_amount' => $fee,
+                'payment_date' => $data['date'],
+                'payment_start' => $data['start'],
+                'payment_end' => $data['end'],
+                'payment_scheduled_at' => now(),
+            ])->save();
+            $day = CarbonImmutable::parse($data['date'])->format('M j, Y');
+            $this->requests->notify($r, "Please pay the certificate fee for request {$r->request_number} at the parish office on {$day}, {$data['start']} to {$data['end']}.");
+
+            return ['REQUEST_PAYMENT_SCHEDULED', ['fee' => $fee, 'before' => $before, 'schedule' => ['date' => $data['date'], 'start' => $data['start'], 'end' => $data['end']]]];
+        });
+    }
+
+    #[OA\Post(
+        path: '/api/secretary/record-requests/{request}/payment',
+        summary: 'Record what was paid on the certificate fee; it is also kept as one line in offerings',
+        description: 'Fields: amount_paid (pesos, the total so far), official_receipt_no (required when something is paid).',
+        tags: ['Staff'],
+        responses: [new OA\Response(response: 200, description: 'Saved'), new OA\Response(response: 409, description: 'No payment appointment set yet'), new OA\Response(response: 422, description: 'Invalid')],
+    )]
+    public function payment(Request $request, RecordRequest $recordRequest): JsonResponse
+    {
+        if ($recordRequest->fee_amount === null) {
+            return response()->json(['message' => 'Set the payment appointment and fee before recording a payment.'], 409);
+        }
+        $fee = (float) $recordRequest->fee_amount;
+        $data = $request->validate([
+            'amount_paid' => ['required', 'numeric', 'min:0', 'decimal:0,2', 'max:'.$fee],
+            'official_receipt_no' => [Rule::requiredIf(fn () => (float) $request->input('amount_paid') > 0), 'nullable', 'string', 'max:50'],
+        ], [
+            'amount_paid.max' => 'That is more than the ₱'.number_format($fee, 2).' fee.',
+            'official_receipt_no.required' => 'Enter the official receipt (OR) number.',
+            '*.decimal' => 'Use at most two decimal places.',
+        ]);
+
+        return $this->change($request, $recordRequest, fn (RecordRequest $r) => $this->payable($r) && $r->fee_amount !== null, function (RecordRequest $r, User $me) use ($data) {
+            $paid = round((float) $data['amount_paid'], 2);
+            $before = $r->paymentSummary()['fee'];
+            $r->forceFill([
+                'amount_paid' => $paid,
+                'official_receipt_no' => $paid > 0 ? trim((string) $data['official_receipt_no']) : null,
+            ]);
+            $r->paid_at = $r->paymentStatus() === 'Paid' ? ($r->paid_at ?? now()) : null;
+            $r->save();
+            $this->syncOffering($r, $paid, $me);
+
+            return ['REQUEST_PAYMENT_RECORDED', ['before' => ['paid' => $before['paid'], 'or' => $before['official_receipt_no']], 'paid' => $paid, 'or' => $r->official_receipt_no]];
+        });
+    }
+
+    /** Approved and not yet released: the certificate fee is scheduled and paid in this window. */
+    private function payable(RecordRequest $r): bool
+    {
+        return in_array($r->status, [RecordRequestStatus::Approved, RecordRequestStatus::ReadyForCollection], true);
+    }
+
+    /**
+     * Keeps the request's line in offerings equal to what has been paid, so income is entered once.
+     */
+    private function syncOffering(RecordRequest $r, float $paid, User $me): void
+    {
+        $line = Offering::query()->where('request_id', $r->request_id)->first();
+        if ($paid <= 0) {
+            $line?->delete();
+
+            return;
+        }
+
+        $line ??= new Offering([
+            'request_id' => $r->request_id,
+            'received_on' => CarbonImmutable::now(StaffReports::timezone())->toDateString(),
+            'recorded_by_user_id' => $me->user_id,
+        ]);
+        // A changed payment needs checking again, so a verified line goes back to unverified and leaves the funds.
+        if ($line->exists && $line->isVerified() && round((float) $line->amount, 2) !== round($paid, 2)) {
+            app(ParishFinance::class)->reopen($line);
+        }
+        $line->fill([
+            'category' => 'Certificate fee',
+            'description' => "{$r->request_number} · {$r->recordType?->name} certificate · {$r->client_full_name} · OR {$r->official_receipt_no}",
+            'amount' => $paid,
+        ])->save();
     }
 
     #[OA\Get(

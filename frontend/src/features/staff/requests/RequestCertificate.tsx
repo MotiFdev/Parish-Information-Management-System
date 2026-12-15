@@ -22,7 +22,7 @@ interface Certificate {
  */
 export function RequestCertificate({ request, onClose }: { request: OfficeRequest | null; onClose: () => void }) {
   return (
-    <Dialog open={request !== null} onClose={onClose} labelledBy="req-cert-title" className="m-auto w-[calc(100%-2rem)] max-w-3xl rounded-2xl">
+    <Dialog open={request !== null} onClose={onClose} labelledBy="req-cert-title" className="m-auto w-[calc(100%-2rem)] max-w-5xl rounded-2xl">
       {request && <Body key={request.id} request={request} onClose={onClose} />}
     </Dialog>
   )

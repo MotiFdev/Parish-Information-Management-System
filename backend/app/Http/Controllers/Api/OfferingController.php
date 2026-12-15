@@ -41,7 +41,7 @@ class OfferingController extends Controller
         $start = CarbonImmutable::createFromFormat('!Y-m', $data['from'], $tz);
         $end = CarbonImmutable::createFromFormat('!Y-m', $data['to'], $tz)->addMonth();
 
-        $rows = Offering::query()->with(['recordedBy', 'appointment', 'verifiedBy', 'allocations'])
+        $rows = Offering::query()->with(['recordedBy', 'appointment', 'recordRequest', 'verifiedBy', 'allocations'])
             ->where('received_on', '>=', $start->toDateString())->where('received_on', '<', $end->toDateString())
             ->orderByDesc('received_on')->orderByDesc('created_at')
             ->get();
@@ -89,12 +89,17 @@ class OfferingController extends Controller
             $this->audit->log('OFFERING_UPDATED', 'offerings', $offering->offering_id, $me, [...$this->auditDetails($offering), 'changes' => $changes]);
         }
 
-        return response()->json(['offering' => $this->present($offering->load(['recordedBy', 'appointment']), $me), 'categories' => $this->categories()]);
+        return response()->json(['offering' => $this->present($offering->load(['recordedBy', 'appointment', 'recordRequest']), $me), 'categories' => $this->categories()]);
     }
 
-    /** A fee paid on an appointment follows that appointment's payment, so it isn't edited here. */
+    /** A fee paid on an appointment or a record request follows that payment, so it isn't edited here. */
     private function fromAppointment(Offering $offering): ?JsonResponse
     {
+        if ($offering->request_id !== null) {
+            $number = $offering->recordRequest()->value('request_number');
+
+            return response()->json(['message' => "This is the certificate fee paid on request {$number}. Change it from that request’s payment in Record Requests."], 409);
+        }
         if ($offering->appointment_id === null) {
             return null;
         }
@@ -132,7 +137,7 @@ class OfferingController extends Controller
         $this->finance->verify($offering, $me);
         $this->audit->log('COLLECTION_VERIFIED', 'offerings', $offering->offering_id, $me, $this->auditDetails($offering));
 
-        return response()->json(['offering' => $this->present($offering->load(['recordedBy', 'appointment', 'verifiedBy', 'allocations']), $me)]);
+        return response()->json(['offering' => $this->present($offering->load(['recordedBy', 'appointment', 'recordRequest', 'verifiedBy', 'allocations']), $me)]);
     }
 
     #[OA\Post(path: '/api/offerings/{offering}/reopen', summary: 'Parish priest only: undo a verification so the collection can be corrected', tags: ['Offerings'], responses: [new OA\Response(response: 200, description: 'Reopened'), new OA\Response(response: 403, description: 'Not the priest')])]
@@ -147,7 +152,7 @@ class OfferingController extends Controller
         $this->finance->reopen($offering);
         $this->audit->log('COLLECTION_REOPENED', 'offerings', $offering->offering_id, $me, $this->auditDetails($offering));
 
-        return response()->json(['offering' => $this->present($offering->load(['recordedBy', 'appointment', 'verifiedBy', 'allocations']), $me)]);
+        return response()->json(['offering' => $this->present($offering->load(['recordedBy', 'appointment', 'recordRequest', 'verifiedBy', 'allocations']), $me)]);
     }
 
     /** A second pair of eyes: the person who recorded a collection can't verify it, except the parish priest. */
@@ -206,6 +211,8 @@ class OfferingController extends Controller
             'recorded_at' => $o->created_at?->toIso8601String(),
             // Set for a fee paid on an appointment; such lines are read-only here.
             'appointment_reference' => $o->appointment?->reference_number,
+            // Set for a certificate fee paid on a record request; also read-only here.
+            'request_reference' => $o->recordRequest?->request_number,
             'verified_by' => $o->isVerified() ? DisplayName::of($o->verifiedBy) : null,
             'verified_at' => $o->verified_at?->toIso8601String(),
             'can_verify' => ! $o->isVerified() && $this->mayVerify($o, $me),

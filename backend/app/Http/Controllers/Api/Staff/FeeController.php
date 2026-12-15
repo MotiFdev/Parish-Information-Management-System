@@ -13,18 +13,19 @@ use Illuminate\Validation\Rule;
 use OpenApi\Attributes as OA;
 
 /**
- * The parish fee (arancel) for each appointment type, kept by the office on the
- * Settings page. Bookings copy the fee when they are made, so a change here
- * applies to new bookings only.
+ * The parish fee (arancel) for each appointment type and the certificate fee
+ * for each record type, kept by the office on the Settings page. Bookings copy
+ * the fee when they are made, and record requests when the office sets their
+ * payment appointment, so a change here never changes earlier ones.
  */
 class FeeController extends Controller
 {
     public function __construct(private AuditLogger $audit) {}
 
-    #[OA\Get(path: '/api/secretary/fees', summary: 'The fee for each appointment type', tags: ['Staff'], responses: [new OA\Response(response: 200, description: 'event_type and amount for each type')])]
+    #[OA\Get(path: '/api/secretary/fees', summary: 'The fee for each appointment type and certificate', tags: ['Staff'], responses: [new OA\Response(response: 200, description: 'event_type, amount, and group (appointment or certificate) for each')])]
     public function index(): JsonResponse
     {
-        return response()->json(['data' => ServiceFee::schedule()]);
+        return response()->json(['data' => self::all()]);
     }
 
     #[OA\Put(
@@ -38,7 +39,7 @@ class FeeController extends Controller
     {
         $data = $request->validate([
             'fees' => ['required', 'array'],
-            'fees.*.event_type' => ['required', 'distinct', Rule::in(config('appointments.event_types'))],
+            'fees.*.event_type' => ['required', 'distinct', Rule::in(array_column(self::all(), 'event_type'))],
             'fees.*.amount' => ['required', 'numeric', 'min:0', 'max:99999999.99', 'decimal:0,2'],
         ], [
             'fees.*.amount.required' => 'Enter the fee in pesos, or 0 for none.',
@@ -67,6 +68,19 @@ class FeeController extends Controller
             $this->audit->log('FEES_UPDATED', 'service_fees', 'all', $me, ['changes' => $changes]);
         }
 
-        return response()->json(['data' => ServiceFee::schedule()]);
+        return response()->json(['data' => self::all()]);
+    }
+
+    /**
+     * Appointment fees, then certificate fees, each marked with its group.
+     *
+     * @return list<array{event_type: string, amount: float, group: string}>
+     */
+    private static function all(): array
+    {
+        return [
+            ...array_map(fn (array $f) => [...$f, 'group' => 'appointment'], ServiceFee::schedule()),
+            ...array_map(fn (array $f) => [...$f, 'group' => 'certificate'], ServiceFee::certificateSchedule()),
+        ];
     }
 }

@@ -6,17 +6,18 @@ import { btnPrimary, cardClass, inputClass } from '../../../components/ui/styles
 import { ApiError } from '../../../lib/api'
 import { saveFees, useFees, type ServiceFee } from '../../fees/feesApi'
 
-/** Settings > Appointment fees: the parish fee per appointment type, used for new bookings. */
+/** Settings > Fees: the parish fee per appointment type (used for new bookings) and per certificate (used when the office sets a payment appointment). */
 export function FeesPanel() {
   const { fees, failed } = useFees(true)
 
   return (
     <section id="fees" aria-labelledby="fees-title" className={`scroll-mt-24 p-5 sm:p-7 ${cardClass}`}>
       <h2 id="fees-title" className="font-serif text-2xl font-semibold text-stone-900">
-        Appointment fees
+        Fees
       </h2>
       <p className="mt-1 text-sm text-stone-600">
-        Shown to people as they book, and set on each new booking. Changing a fee doesn’t change bookings already made. Enter 0 for no fee.
+        Appointment fees are shown to people as they book and set on each new booking. Certificate fees are set on a record request when you schedule its
+        payment. Changing a fee doesn’t change bookings or payment appointments already made. Enter 0 for no fee.
       </p>
       <div className="mt-5">
         {failed ? (
@@ -57,7 +58,7 @@ function FeesForm({ initial }: { initial: ServiceFee[] }) {
       const fees = await saveFees(initial.map((f) => ({ event_type: f.event_type, amount: Number(form[f.event_type]) })))
       setSaved(asText(fees))
       setForm(asText(fees))
-      toast('Fees saved. New bookings use them from now on.')
+      toast('Fees saved. New bookings and payment appointments use them from now on.')
     } catch (err) {
       toast(err instanceof ApiError && err.status !== 422 ? err.message : 'Couldn’t save the fees. Check the amounts and try again.')
     } finally {
@@ -67,27 +68,39 @@ function FeesForm({ initial }: { initial: ServiceFee[] }) {
 
   return (
     <form noValidate onSubmit={submit}>
-      <div className="grid gap-4 sm:grid-cols-2">
-        {initial.map((f, i) => (
-          <Field key={f.event_type} label={f.event_type} htmlFor={`fee-${i}`} error={errors[f.event_type]}>
-            <div className="relative">
-              <span className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-stone-500">₱</span>
-              <input
-                id={`fee-${i}`}
-                inputMode="decimal"
-                value={form[f.event_type]}
-                onChange={(e) => {
-                  setForm((x) => ({ ...x, [f.event_type]: e.target.value }))
-                  setErrors((x) => ({ ...x, [f.event_type]: '' }))
-                }}
-                aria-invalid={errors[f.event_type] ? true : undefined}
-                aria-describedby={errors[f.event_type] ? `fee-${i}-error` : undefined}
-                className={`${inputClass} pl-8 tabular-nums`}
-              />
-            </div>
-          </Field>
-        ))}
-      </div>
+      {(
+        [
+          ['appointment', 'Appointments'],
+          ['certificate', 'Certificates'],
+        ] as const
+      ).map(([group, heading]) => (
+        <fieldset key={group} className="mt-6 first:mt-0">
+          <legend className="mb-3 text-sm font-semibold text-stone-900">{heading}</legend>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {initial.map((f, i) =>
+              (f.group ?? 'appointment') !== group ? null : (
+                <Field key={f.event_type} label={f.event_type} htmlFor={`fee-${i}`} error={errors[f.event_type]}>
+                  <div className="relative">
+                    <span className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-stone-500">₱</span>
+                    <input
+                      id={`fee-${i}`}
+                      inputMode="decimal"
+                      value={form[f.event_type]}
+                      onChange={(e) => {
+                        setForm((x) => ({ ...x, [f.event_type]: e.target.value }))
+                        setErrors((x) => ({ ...x, [f.event_type]: '' }))
+                      }}
+                      aria-invalid={errors[f.event_type] ? true : undefined}
+                      aria-describedby={errors[f.event_type] ? `fee-${i}-error` : undefined}
+                      className={`${inputClass} pl-8 tabular-nums`}
+                    />
+                  </div>
+                </Field>
+              ),
+            )}
+          </div>
+        </fieldset>
+      ))}
       <div className="mt-6 flex flex-wrap items-center justify-end gap-3 border-t border-stone-100 pt-5">
         {dirty && <p className="mr-auto text-sm text-brown">You have unsaved changes.</p>}
         <button type="submit" disabled={saving} className={btnPrimary}>

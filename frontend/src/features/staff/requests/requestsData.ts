@@ -1,5 +1,6 @@
 import { awaitingApproval, type Sacrament } from '../../priest/sampleData'
 import { staffRequests } from '../sampleData'
+import type { CertificatePayment } from '../../fees/feesApi'
 
 // The shape the staff Record Requests page works with; it is filled from the API
 // (requestsApi.ts). The sample requests below still feed the Documents page's
@@ -82,6 +83,8 @@ export interface OfficeRequest {
   detailsUpdatedAt?: string
   /** New Registration only: the entry staff created after approval. */
   createdEntry?: boolean
+  /** The certificate fee and its payment appointment; absent on sample requests. */
+  payment?: CertificatePayment
 }
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '')

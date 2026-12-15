@@ -1,4 +1,5 @@
 import { api } from '../../../lib/api'
+import { paymentDay, paymentHours, type CertificatePayment } from '../../fees/feesApi'
 import { formatDate, type DocumentStatus, type RecordRequest, type RecordType, type RequestStatus, type RequestType } from '../sampleData'
 import { correctionGroup, recordForms } from './recordTypes'
 
@@ -41,14 +42,18 @@ export interface ApiRecordRequest {
   decided_at: string | null
   ready_at: string | null
   completed_at: string | null
+  payment: CertificatePayment
 }
 
 /**
  * The same request as the public site gets it (RecordRequests::presentForTracking).
  * Anyone with the reference number can read it, so contact details, the
- * personal details from the form, and the register reference are left out.
+ * personal details from the form (except when and where the sacrament took
+ * place), and the register reference are left out.
  */
 type ApiTrackedRequest = Omit<ApiRecordRequest, 'request_id' | 'client' | 'details' | 'register' | 'documents'> & {
+  requested_by: string
+  details: Record<string, string>
   documents: Array<Omit<ApiRecordRequest['documents'][number], 'file'> & { file: { file_name: string; uploaded_at: string | null } | null }>
 }
 
@@ -67,18 +72,26 @@ export function detailRows(recordType: RecordType, details: Record<string, strin
 const day = (iso: string | null) => (iso ? formatDate(new Date(iso)) : '')
 
 function toRecordRequest(r: ApiTrackedRequest): RecordRequest {
-  const history: RecordRequest['history'] = [{ status: 'Pending', date: day(r.requested_at), note: 'Request submitted online.' }]
-  if (r.started_at) history.push({ status: 'Under Verification', date: day(r.started_at), note: 'The parish office started checking it.' })
+  const thing = `${r.record_type.toLowerCase()} ${r.request_type === 'Certificate Request' ? 'certificate request' : r.request_type.toLowerCase()}`
+  const p = r.payment
+  const payAt = p.schedule ? `${paymentDay(p.schedule.date)}, ${paymentHours(p.schedule.start, p.schedule.end)}` : ''
+  const history: RecordRequest['history'] = [{ title: 'Request submitted', at: r.requested_at, note: `You submitted the ${thing}.` }]
+  if (r.started_at) history.push({ title: 'Under verification', at: r.started_at, note: 'The parish secretary started reviewing your request and documents.' })
   if (r.sent_to_priest_at)
-    history.push({ status: 'Under Verification', date: day(r.sent_to_priest_at), note: 'Checked by the office and sent to the parish priest.' })
+    history.push({ title: 'Sent to the parish priest', at: r.sent_to_priest_at, note: 'Your request and documents were checked and sent for the parish priest’s approval.' })
   if (r.decided_at)
-    history.push({
-      status: r.status === 'Rejected' ? 'Rejected' : 'Approved',
-      date: day(r.decided_at),
-      note: r.status === 'Rejected' ? 'Not approved by the parish priest.' : 'Approved by the parish priest.',
-    })
-  if (r.ready_at) history.push({ status: 'Ready for Collection', date: day(r.ready_at), note: 'Ready to collect at the parish office.' })
-  if (r.completed_at) history.push({ status: 'Completed', date: day(r.completed_at), note: 'Collected.' })
+    history.push(
+      r.status === 'Rejected'
+        ? { title: 'Not approved', at: r.decided_at, note: 'The parish priest did not approve this request.' }
+        : { title: 'Approved', at: r.decided_at, note: 'Your request was approved by the parish priest.' },
+    )
+  if (p.scheduled_at && payAt)
+    history.push({ title: 'Payment scheduled', at: p.scheduled_at, note: `Please go to the parish office to pay on ${payAt}.` })
+  if (p.paid_at)
+    history.push({ title: 'Fee paid', at: p.paid_at, note: `Payment received${p.fee.official_receipt_no ? ` (OR ${p.fee.official_receipt_no})` : ''}.` })
+  if (r.ready_at) history.push({ title: 'Ready for collection', at: r.ready_at, note: 'Your certificate is ready to collect at the parish office.' })
+  if (r.completed_at) history.push({ title: 'Completed', at: r.completed_at, note: 'The certificate was released.' })
+  history.sort((a, b) => a.at.localeCompare(b.at))
 
   return {
     number: r.request_number,
@@ -88,6 +101,11 @@ function toRecordRequest(r: ApiTrackedRequest): RecordRequest {
     relationship: r.relationship,
     purpose: r.purpose,
     submittedOn: day(r.requested_at),
+    submittedAt: r.requested_at,
+    decidedAt: r.decided_at ?? undefined,
+    requestedBy: r.requested_by,
+    recordDetails: detailRows(r.record_type, r.details ?? {}),
+    payment: r.payment,
     status: r.status,
     withPriest: r.with_priest,
     remarks: r.remarks.map((m) => ({ kind: m.kind, body: m.body, by: m.by ?? 'Parish office', at: m.at ?? r.requested_at })),

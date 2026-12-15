@@ -1,4 +1,4 @@
-import type { FeeSummary } from '../fees/feesApi'
+import type { CertificatePayment, FeeSummary } from '../fees/feesApi'
 // Placeholder content for the design phase. Replace with API data once the
 // backend endpoints exist; nothing here reflects real parish records.
 
@@ -27,9 +27,11 @@ export interface RequestDocument {
   note?: string
 }
 
+/** One step in a request's activity history. */
 export interface StatusEvent {
-  status: RequestStatus
-  date: string
+  title: string
+  /** ISO timestamp. */
+  at: string
   note?: string
 }
 
@@ -42,6 +44,15 @@ export interface RecordRequest {
   relationship: string
   purpose: string
   submittedOn: string
+  /** ISO timestamps: when it was sent, and when the priest approved or rejected it. */
+  submittedAt: string
+  decidedAt?: string
+  /** The name on the request (not the contact details). */
+  requestedBy?: string
+  /** When and where the sacrament took place, as [label, value] rows. */
+  recordDetails: Array<[string, string]>
+  /** The certificate fee and the payment appointment at the parish office. */
+  payment?: CertificatePayment
   status: RequestStatus
   /** Verified by staff and waiting for the priest; nothing can be changed meanwhile. */
   withPriest?: boolean

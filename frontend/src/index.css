@@ -25,6 +25,9 @@
 
   /* Cormorant echoes the engraved serif lettering of the logo; Source Sans keeps long forms readable. */
   --font-serif: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+  /* The printed certificates (CertificateSheet.tsx): the script title and the book face. */
+  --font-script: "Playball", "Great Vibes", cursive;
+  --font-book: "EB Garamond", Garamond, Georgia, serif;
   --font-sans: "Source Sans 3", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
@@ -101,8 +104,26 @@
   body:has(#certificate-print) dialog::backdrop {
     background: transparent;
   }
+  /* The certificate fills an A4 landscape page edge to edge, artwork included. */
+  @page certificate {
+    size: A4 landscape;
+    margin: 0;
+  }
+  /* A named page applies through an element in normal flow, so the body carries it. */
+  body:has(#certificate-print) {
+    page: certificate;
+  }
   #certificate-print {
+    position: fixed;
+    top: 50%;
+    left: 0;
+    transform: translateY(-50%);
+    width: 100vw;
     border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
   }
 
   /* An approved appointment prints its booking slip (BookingSlip.tsx), a document laid out for paper; nothing else on the page prints. */

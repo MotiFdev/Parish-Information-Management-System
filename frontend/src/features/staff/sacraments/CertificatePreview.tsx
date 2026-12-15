@@ -9,7 +9,7 @@ import { CertificateSheet } from './CertificateSheet'
 // and signs (section 1), so this never stands in for that.
 export function CertificatePreview({ entry, onClose }: { entry: RegisterEntry | null; onClose: () => void }) {
   return (
-    <Dialog open={entry !== null} onClose={onClose} labelledBy="cert-title" className="m-auto w-[calc(100%-2rem)] max-w-3xl rounded-2xl">
+    <Dialog open={entry !== null} onClose={onClose} labelledBy="cert-title" className="m-auto w-[calc(100%-2rem)] max-w-5xl rounded-2xl">
       {entry && (
         <>
           <div className="flex items-start justify-between gap-4 px-6 pt-5 pb-3 print:hidden">

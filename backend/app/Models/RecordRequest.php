@@ -42,6 +42,14 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'decided_at',
     'ready_at',
     'completed_at',
+    'fee_amount',
+    'payment_date',
+    'payment_start',
+    'payment_end',
+    'payment_scheduled_at',
+    'amount_paid',
+    'official_receipt_no',
+    'paid_at',
 ])]
 class RecordRequest extends Model
 {
@@ -98,6 +106,11 @@ class RecordRequest extends Model
             'requested_at' => 'datetime',
             'details_returned_at' => 'datetime',
             'details_updated_at' => 'datetime',
+            'fee_amount' => 'decimal:2',
+            'payment_date' => 'date',
+            'payment_scheduled_at' => 'datetime',
+            'amount_paid' => 'decimal:2',
+            'paid_at' => 'datetime',
         ];
     }
 
@@ -200,5 +213,78 @@ class RecordRequest extends Model
     public function notifications(): HasMany
     {
         return $this->hasMany(Notification::class, 'request_id');
+    }
+
+    /** The fee set with the payment appointment, or today's certificate fee before one is set. */
+    public function certificateFee(): float
+    {
+        if ($this->fee_amount !== null) {
+            return (float) $this->fee_amount;
+        }
+
+        return (float) ServiceFee::forCertificate((string) $this->recordType?->name);
+    }
+
+    /** No fee, Paid, Partially paid, or Unpaid. */
+    public function paymentStatus(): string
+    {
+        $fee = round($this->certificateFee(), 2);
+        $paid = round((float) $this->amount_paid, 2);
+
+        return match (true) {
+            $fee <= 0 => 'No fee',
+            $paid >= $fee => 'Paid',
+            $paid > 0 => 'Partially paid',
+            default => 'Unpaid',
+        };
+    }
+
+    /** True when a fee is set and not all of it is paid yet. */
+    public function owesFee(): bool
+    {
+        return in_array($this->paymentStatus(), ['Unpaid', 'Partially paid'], true);
+    }
+
+    /**
+     * The certificate fee and its payment appointment, as both the office and the requester see them.
+     *
+     * @return array{fee: array{assessed: float, discount: float, payable: float, paid: float, balance: float, status: string, official_receipt_no: ?string}, fee_set: bool, schedule: array{date: string, start: string, end: string}|null, scheduled_at: ?string, paid_at: ?string}
+     */
+    public function paymentSummary(): array
+    {
+        $fee = round($this->certificateFee(), 2);
+        $paid = round((float) $this->amount_paid, 2);
+        $time = fn (?string $t) => $t === null ? null : substr($t, 0, 5);
+
+        return [
+            'fee' => [
+                'assessed' => $fee,
+                'discount' => 0.0,
+                'payable' => $fee,
+                'paid' => $paid,
+                'balance' => max(0, round($fee - $paid, 2)),
+                'status' => $this->paymentStatus(),
+                'official_receipt_no' => $this->official_receipt_no,
+            ],
+            // False while the fee shown is only today's rate, before the office sets the payment appointment.
+            'fee_set' => $this->fee_amount !== null,
+            'schedule' => $this->payment_date ? [
+                'date' => $this->payment_date->toDateString(),
+                'start' => (string) $time($this->payment_start),
+                'end' => (string) $time($this->payment_end),
+            ] : null,
+            'scheduled_at' => $this->payment_scheduled_at?->toIso8601String(),
+            'paid_at' => $this->paid_at?->toIso8601String(),
+        ];
+    }
+
+    /**
+     * The offerings line for the certificate fee paid on it, if any.
+     *
+     * @return HasOne<Offering, $this>
+     */
+    public function feeOffering(): HasOne
+    {
+        return $this->hasOne(Offering::class, 'request_id');
     }
 }

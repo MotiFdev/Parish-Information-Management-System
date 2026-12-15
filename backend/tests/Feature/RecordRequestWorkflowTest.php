@@ -100,11 +100,15 @@ class RecordRequestWorkflowTest extends TestCase
             ->assertJsonPath('data.documents.0.title', 'PSA birth certificate')
             ->assertJsonPath('data.documents.0.file.file_name', 'birth.pdf')
             ->assertJsonMissingPath('data.client')
-            ->assertJsonMissingPath('data.details')
+            ->assertJsonPath('data.requested_by', 'Maria Santos')
+            // Only when and where the sacrament took place, for the certificate summary.
+            ->assertJsonPath('data.details', ['baptismDate' => 'May 2015', 'baptismChurch' => 'Sacred Heart of Jesus Parish'])
+            ->assertJsonPath('data.payment.fee.status', 'No fee')
+            ->assertJsonPath('data.payment.schedule', null)
             ->assertJsonMissingPath('data.register')
             ->assertJsonMissingPath('data.documents.0.file.document_id');
 
-        foreach (['09175550142', 'maria@example.com', 'Purok 3', 'Pedro Santos', $r->request_id] as $private) {
+        foreach (['09175550142', 'maria@example.com', 'Purok 3', 'Pedro Santos', '2015-04-02', $r->request_id] as $private) {
             $this->assertStringNotContainsString($private, $response->getContent());
         }
 
@@ -262,7 +266,7 @@ class RecordRequestWorkflowTest extends TestCase
         $this->postJson("{$base}/send")->assertUnprocessable()->assertJsonValidationErrors('details');
 
         // The requester sees what to fix, but not the details themselves, from the reference alone.
-        $this->track($r)->assertJsonPath('data.details_returned.note', 'The date of birth does not match the birth certificate.')->assertJsonMissingPath('data.details');
+        $this->track($r)->assertJsonPath('data.details_returned.note', 'The date of birth does not match the birth certificate.')->assertJsonMissingPath('data.details.birthDate');
         $this->postJson("{$public}/details/unlock", ['email' => 'someone@example.com'])->assertUnprocessable()->assertJsonValidationErrors('email');
         $this->postJson("{$public}/details/unlock", ['email' => 'MARIA@example.com'])->assertOk()->assertJsonPath('details.birthDate', '2015-04-02');
 

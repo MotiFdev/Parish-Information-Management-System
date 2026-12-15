@@ -15,6 +15,8 @@ export interface Offering {
   recorded_at: string | null
   /** Set for a fee paid on an appointment; change it from that appointment instead. */
   appointment_reference: string | null
+  /** Set for a certificate fee paid on a record request; read-only here too. */
+  request_reference?: string | null
   /** Null until a second person verifies it. A verified collection is locked. */
   verified_by: string | null
   verified_at: string | null

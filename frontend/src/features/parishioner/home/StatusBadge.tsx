@@ -14,10 +14,7 @@ const styles: Record<Status, string> = {
   Cancelled: 'bg-stone-100 text-stone-600',
 }
 
-export function StatusBadge({ status }: { status: Status }) {
-  return (
-    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap ${styles[status]}`}>
-      {status}
-    </span>
-  )
+export function StatusBadge({ status, size = 'sm' }: { status: Status; size?: 'sm' | 'lg' }) {
+  const sizing = size === 'lg' ? 'px-3.5 py-1.5 text-base' : 'px-2.5 py-0.5 text-xs'
+  return <span className={`inline-flex items-center rounded-full font-semibold whitespace-nowrap ${sizing} ${styles[status]}`}>{status}</span>
 }

@@ -28,7 +28,7 @@ const PATH = '/secretary/settings'
 const sections = [
   { id: 'notifications', label: 'Notifications' },
   { id: 'defaults', label: 'System defaults' },
-  { id: 'fees', label: 'Appointment fees' },
+  { id: 'fees', label: 'Fees' },
   { id: 'funds', label: 'Fund allocation' },
 ]
 

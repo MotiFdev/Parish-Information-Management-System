@@ -50,6 +50,7 @@ export function toOfficeRequest(r: ApiRecordRequest): OfficeRequest {
     completedAt: r.completed_at ?? undefined,
     // A New Registration counts as entered once staff record where it was written in the register.
     createdEntry: r.request_type === 'New Registration' && Boolean(register),
+    payment: r.payment,
   }
 }
 
@@ -88,6 +89,8 @@ export type Step =
   | { kind: 'send' }
   | { kind: 'ready' }
   | { kind: 'complete' }
+  | { kind: 'payment-schedule'; fee: string; date: string; start: string; end: string }
+  | { kind: 'payment'; paid: string; receipt: string }
 
 /** Runs one workflow step; resolves with the updated request. Rejects with an ApiError (409 if it moved on, 422 if blocked). */
 export async function runStep(id: string, step: Step) {
@@ -104,7 +107,11 @@ export async function runStep(id: string, step: Step) {
             ? await call('register', { book: step.book, page: step.page, line: step.line })
             : step.kind === 'return-details'
               ? await call('return-details', { note: step.note })
-              : await call(step.kind)
+              : step.kind === 'payment-schedule'
+                ? await call('payment-schedule', { fee: step.fee, date: step.date, start: step.start, end: step.end })
+                : step.kind === 'payment'
+                  ? await call('payment', { amount_paid: step.paid || '0', official_receipt_no: step.receipt || null })
+                  : await call(step.kind)
   return toOfficeRequest(r.data)
 }
 

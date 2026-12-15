@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from '../../../components/Link'
 import { Card } from '../../../components/ui/Card'
 import { FileInput } from '../../../components/ui/FileInput'
 import { Icon } from '../../../components/ui/Icon'
 import { btnPrimary, cardClass } from '../../../components/ui/styles'
 import { ApiError } from '../../../lib/api'
+import { pesos, paymentDay, paymentHours, type CertificatePayment } from '../../fees/feesApi'
 import { fileProblem } from '../../../lib/upload'
 import { StatusBadge } from '../home/StatusBadge'
 import { useInquiry } from '../inquiries/inquiryContext'
@@ -12,10 +13,40 @@ import { usePortal } from '../portalContext'
 import { StatusStepper } from '../requests/StatusStepper'
 import { uploadRequestDocument } from '../requests/requestsApi'
 import { DetailsEditor } from './DetailsEditor'
+import { ActivityHistory } from './ActivityHistory'
+import { TrackingHeader } from './TrackingHeader'
 import { awaitingUpload, isOpen, parish, type RecordRequest, type RequestDocument } from '../sampleData'
 import { useOfficeHours } from '../officeHours'
 
-/** A record request found by its reference number: progress, remarks, and documents to upload. */
+const stamp = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila' })
+/** "Dec 10, 2026 – 9:30 AM", in parish time. */
+const dateTime = (iso?: string) => (iso ? stamp.format(new Date(iso)).replace(/, (\d{1,2}:\d{2})/, ' – $1') : '')
+
+const paymentStatusLabel: Record<CertificatePayment['fee']['status'], string> = {
+  'No fee': 'No fee',
+  Unpaid: 'Not paid',
+  'Partially paid': 'Partially paid',
+  Paid: 'Paid',
+  Waived: 'Waived',
+}
+
+function Rows({ rows }: { rows: Array<[string, ReactNode]> }) {
+  return (
+    <dl className="divide-y divide-stone-100 text-sm">
+      {rows.map(([label, value]) => (
+        <div key={label} className="flex justify-between gap-4 px-5 py-3">
+          <dt className="text-stone-500">{label}</dt>
+          <dd className="text-right font-medium text-stone-800">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+/** What the request is for, as the requester would name it: "Baptism Certificate", "Marriage · Record Correction". */
+const requestLabel = (r: RecordRequest) => (r.requestType === 'Certificate Request' ? `${r.recordType} Certificate` : `${r.recordType} · ${r.requestType}`)
+
+/** A record request found by its reference number: progress, payment, remarks, and documents to upload. */
 export function RequestStatus({ request: r, onChange }: { request: RecordRequest; onChange: (r: RecordRequest) => void }) {
   const officeHours = useOfficeHours()
   const { setOpen: setChatOpen } = useInquiry()
@@ -25,14 +56,7 @@ export function RequestStatus({ request: r, onChange }: { request: RecordRequest
 
   return (
     <section aria-labelledby="result-heading" className="mt-10">
-      <h2 id="result-heading" className="font-serif text-3xl font-semibold text-stone-900">
-        {r.recordType} · {r.requestType}
-      </h2>
-      <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-stone-600">
-        <span className="font-mono font-semibold text-stone-800">{r.number}</span>
-        <span>For {r.subject}</span>
-        <StatusBadge status={r.status} />
-      </p>
+      <TrackingHeader title={requestLabel(r)} reference={r.number} about={['Requested for', r.subject]} status={r.status} />
 
       {fixDetails && (
         <a href="#details" className="mt-6 flex flex-col gap-3 rounded-2xl border border-gold bg-gold-soft p-5 hover:border-brown sm:flex-row sm:items-center">
@@ -93,6 +117,8 @@ export function RequestStatus({ request: r, onChange }: { request: RecordRequest
             </Card>
           )}
 
+          {r.status !== 'Rejected' && r.payment && <PaymentCards request={r} payment={r.payment} />}
+
           {fixDetails && <DetailsEditor key={r.detailsReturned?.at} request={r} onSaved={onChange} />}
 
           {r.remarks.length > 0 && (
@@ -129,33 +155,21 @@ export function RequestStatus({ request: r, onChange }: { request: RecordRequest
         </div>
 
         <div className="space-y-6">
-          <Card level="h3" title="Summary">
-            <dl className="divide-y divide-stone-100 text-sm">
-              {[
-                ['Submitted', r.submittedOn],
-                ['Relationship', r.relationship],
+          <Card level="h3" title="Request information">
+            <Rows
+              rows={[
+                ['Request reference', <span className="font-mono">{r.number}</span>],
+                ['Request type', requestLabel(r)],
+                ...(r.requestedBy ? [['Requested by', `${r.requestedBy} (${r.relationship.toLowerCase()})`] as [string, ReactNode]] : []),
                 ['Purpose', r.purpose],
-                ['Parish', parish.name],
-              ].map(([label, value]) => (
-                <div key={label} className="flex justify-between gap-4 px-5 py-3">
-                  <dt className="text-stone-500">{label}</dt>
-                  <dd className="text-right font-medium text-stone-800">{value}</dd>
-                </div>
-              ))}
-            </dl>
+                ['Date submitted', dateTime(r.submittedAt)],
+                ...(r.decidedAt && r.status !== 'Rejected' ? [['Approval date', dateTime(r.decidedAt)] as [string, ReactNode]] : []),
+              ]}
+            />
           </Card>
 
-          <Card level="h3" title="Activity">
-            <ol className="px-5 py-5">
-              {[...r.history].reverse().map((h, i, all) => (
-                <li key={`${h.status}-${h.date}-${i}`} className={`relative border-l-2 border-forest-soft pl-5 ${i < all.length - 1 ? 'pb-5' : ''}`}>
-                  <span className={`absolute top-1 -left-[7px] size-3 rounded-full ring-4 ring-white ${i === 0 ? 'bg-gold' : 'bg-forest/40'}`} />
-                  <p className="text-sm font-semibold text-stone-800">{h.status}</p>
-                  <p className="text-sm text-stone-600">{h.date}</p>
-                  {h.note && <p className="mt-1 text-sm text-stone-600">{h.note}</p>}
-                </li>
-              ))}
-            </ol>
+          <Card level="h3" title={r.requestType === 'Certificate Request' ? 'Certificate details' : 'Record details'}>
+            <Rows rows={[[r.recordType === 'Marriage' ? 'Names' : 'Full name', r.subject], ...r.recordDetails, ['Parish', parish.name]]} />
           </Card>
 
           <button
@@ -174,8 +188,103 @@ export function RequestStatus({ request: r, onChange }: { request: RecordRequest
           </button>
         </div>
       </div>
+
+      <ActivityHistory steps={r.history} />
     </section>
   )
+}
+
+/** The certificate fee: when and where to pay it, what it costs, and how. */
+function PaymentCards({ request: r, payment: p }: { request: RecordRequest; payment: CertificatePayment }) {
+  const officeHours = useOfficeHours()
+  const decided = r.status === 'Approved' || r.status === 'Ready for Collection' || r.status === 'Completed'
+  const owed = p.fee.status === 'Unpaid' || p.fee.status === 'Partially paid'
+  const when = p.schedule ? `${paymentDay(p.schedule.date)}, ${paymentHours(p.schedule.start, p.schedule.end)}` : null
+  const venue = `Parish Office (${parish.shortName})`
+  const fee = p.fee.status === 'No fee' ? 'No fee' : pesos.format(p.fee.payable)
+
+  return (
+    <>
+      {decided && owed && (
+        <section aria-labelledby="pay-appointment" className="overflow-hidden rounded-2xl border border-gold bg-gold-soft">
+          <div className="flex gap-4 p-5 sm:p-6">
+            <Icon name="calendar" className="size-6 shrink-0 text-brown" />
+            <div className="min-w-0">
+              <h3 id="pay-appointment" className="font-serif text-xl font-semibold text-stone-900">
+                Church payment appointment
+              </h3>
+              {p.schedule ? (
+                <>
+                  <p className="mt-1 text-stone-800">Please go to {parish.name} and settle the certificate fee on your scheduled date and time.</p>
+                  <dl className="mt-4 grid gap-3 sm:grid-cols-3">
+                    {(
+                      [
+                        ['Date', paymentDay(p.schedule.date)],
+                        ['Time', paymentHours(p.schedule.start, p.schedule.end)],
+                        ['Venue', venue],
+                      ] as const
+                    ).map(([k, v]) => (
+                      <div key={k}>
+                        <dt className="text-sm font-semibold text-stone-600">{k}</dt>
+                        <dd className="mt-0.5 font-semibold text-stone-900">{v}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </>
+              ) : (
+                <p className="mt-1 text-stone-800">
+                  Your request is approved. The parish office will set the day and time to pay the certificate fee. Check this page again, or ask at the parish
+                  office, {officeHours}.
+                </p>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+
+      <Card level="h3" title="Payment details">
+        <Rows
+          rows={[
+            ['Certificate fee', p.fee_set || p.fee.status === 'No fee' ? fee : `${fee} (current rate; confirmed once approved)`],
+            ['Payment status', <StatusPill status={p.fee.status} />],
+            ...(p.fee.status === 'No fee'
+              ? []
+              : ([
+                  ['Payment method', 'Over-the-counter (at the parish office)'],
+                  ['Due on / appointment', when ?? (decided ? 'To be set by the parish office' : 'Set once your request is approved')],
+                ] as Array<[string, ReactNode]>)),
+            ...(p.fee.status === 'Partially paid' ? [['Left to pay', pesos.format(p.fee.balance)] as [string, ReactNode]] : []),
+            ...(p.fee.official_receipt_no ? [['Official receipt', `OR ${p.fee.official_receipt_no}`] as [string, ReactNode]] : []),
+          ]}
+        />
+      </Card>
+
+      {decided && owed && p.schedule && (
+        <Card level="h3" title="Payment instructions">
+          <ol className="list-decimal space-y-1.5 py-5 pr-5 pl-10 text-sm text-stone-800">
+            <li>Go to the parish office on your scheduled date and time.</li>
+            <li>
+              Bring a valid ID and your request reference (<span className="font-mono font-semibold">{r.number}</span>).
+            </li>
+            <li>Settle the certificate fee of {pesos.format(p.fee.balance)}.</li>
+            <li>Present your payment receipt to proceed with the release of your certificate.</li>
+          </ol>
+        </Card>
+      )}
+    </>
+  )
+}
+
+const pillStyle: Record<CertificatePayment['fee']['status'], string> = {
+  'No fee': 'bg-stone-100 text-stone-700',
+  Unpaid: 'bg-gold-soft text-brown',
+  'Partially paid': 'bg-gold-soft text-brown',
+  Paid: 'bg-forest-soft text-forest',
+  Waived: 'bg-stone-100 text-stone-700',
+}
+
+function StatusPill({ status }: { status: CertificatePayment['fee']['status'] }) {
+  return <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${pillStyle[status]}`}>{paymentStatusLabel[status]}</span>
 }
 
 interface DocumentRowProps {
