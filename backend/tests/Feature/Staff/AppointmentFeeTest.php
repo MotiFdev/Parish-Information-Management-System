@@ -127,6 +127,21 @@ class AppointmentFeeTest extends TestCase
         $this->assertDatabaseHas('offerings', ['offering_id' => $line->offering_id, 'amount' => 500]);
     }
 
+    public function test_a_verified_fee_line_needs_verifying_again_when_the_payment_changes(): void
+    {
+        $this->setMassFee(500);
+        $a = $this->book();
+        $this->pay($a, ['amount_paid' => 300, 'official_receipt_no' => 'OR-7'])->assertOk();
+        $line = Offering::query()->where('appointment_id', $a->appointment_id)->sole();
+        $this->actingAs(User::factory()->role(UserRole::ParishPriest)->create())->postJson("/api/offerings/{$line->offering_id}/verify")->assertOk();
+        $this->assertDatabaseCount('offering_allocations', 8);
+
+        $this->pay($a, ['amount_paid' => 500, 'official_receipt_no' => 'OR-7'])->assertOk();
+
+        $this->assertNull($line->fresh()->verified_at);
+        $this->assertDatabaseCount('offering_allocations', 0);
+    }
+
     public function test_only_staff_set_fees(): void
     {
         $this->actingAs(User::factory()->role(UserRole::ParishPriest)->create())

@@ -155,7 +155,7 @@ export default function ReportsPage() {
                 {type === 'Demographic'
                   ? 'The office adds parishioners from the Parishioners page.'
                   : type === 'Financial'
-                    ? 'Add offerings in the ledger below, or choose a longer period. The parish office records expenses.'
+                    ? 'Add collections in the records below, or choose a longer period. The parish office records disbursements.'
                     : 'Choose a longer period.'}
               </p>
             </div>

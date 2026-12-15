@@ -28,37 +28,65 @@ interface Props {
   children: ReactNode
 }
 
+/**
+ * The sidebar menu. Headed groups are dropdowns: one opens at a time, starting
+ * with the group that holds the current page, so the menu fits on screen
+ * without scrolling. Groups without a heading (Dashboard) always show.
+ */
 function SidebarNav({ nav, label, activeHref, onNavigate }: { nav: PortalNavGroup[]; label: string; activeHref: string; onNavigate?: () => void }) {
+  const holdsActive = (g: PortalNavGroup) => g.items.some((item) => item.href === activeHref)
+  const [open, setOpen] = useState<string | null>(() => nav.find((g) => g.heading && holdsActive(g))?.heading ?? null)
+  const idOf = (heading: string) => `nav-${label}-${heading}`.toLowerCase().replace(/[^a-z0-9]+/g, '-')
+
   return (
     <nav aria-label={label} className="flex-1 overflow-y-auto px-3 py-4">
-      {nav.map((group, i) => (
-        <div key={group.heading ?? i} className={i > 0 ? 'mt-6' : ''}>
-          {group.heading && <h2 className="px-3 pb-2 text-sm font-semibold text-forest-soft/85">{group.heading}</h2>}
-          <ul className="space-y-0.5">
-            {group.items.map((item) => {
-              const active = item.href === activeHref
-              return (
-                <li key={item.href}>
-                  <Link
-                    href={item.href}
-                    onClick={onNavigate}
-                    aria-current={active ? 'page' : undefined}
-                    className={`group relative flex min-h-11 items-center gap-3 rounded-lg px-3 text-[15px] transition-colors focus-visible:outline-white ${
-                      active ? 'bg-forest-dark font-semibold text-white' : 'font-medium text-forest-soft hover:bg-white/10 hover:text-white'
-                    }`}
-                  >
-                    {/* Gold marks the current page only; it is the sidebar's one accent. */}
-                    {active && <span className="absolute inset-y-2 left-0 w-[3px] rounded-r-full bg-gold" aria-hidden="true" />}
-                    <Icon name={item.icon} className={`size-5 shrink-0 ${active ? 'text-gold' : 'text-forest-soft/85 group-hover:text-white'}`} />
-                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                    {item.soon && <span className="text-xs font-medium text-[#c9d8cc]">Soon</span>}
-                  </Link>
-                </li>
-              )
-            })}
-          </ul>
-        </div>
-      ))}
+      {nav.map((group, i) => {
+        const expanded = !group.heading || open === group.heading
+        const listId = group.heading ? idOf(group.heading) : undefined
+        return (
+          <div key={group.heading ?? i} className={i > 0 ? 'mt-1.5' : ''}>
+            {group.heading && (
+              <h2>
+                <button
+                  type="button"
+                  onClick={() => setOpen(expanded ? null : (group.heading ?? null))}
+                  aria-expanded={expanded}
+                  aria-controls={listId}
+                  className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm font-semibold text-forest-soft/85 hover:bg-white/10 hover:text-white focus-visible:outline-white"
+                >
+                  <span className="min-w-0 flex-1 truncate">{group.heading}</span>
+                  {/* A closed group still shows that the current page is inside it. */}
+                  {!expanded && holdsActive(group) && <span className="size-2 shrink-0 rounded-full bg-gold" aria-hidden="true" />}
+                  <Icon name="chevronDown" className={`size-4 shrink-0 transition-transform ${expanded ? 'rotate-180' : ''}`} />
+                </button>
+              </h2>
+            )}
+            <ul id={listId} hidden={!expanded} className="space-y-0.5 pb-1">
+              {group.items.map((item) => {
+                const active = item.href === activeHref
+                return (
+                  <li key={item.href}>
+                    <Link
+                      href={item.href}
+                      onClick={onNavigate}
+                      aria-current={active ? 'page' : undefined}
+                      className={`group relative flex min-h-11 items-center gap-3 rounded-lg px-3 text-[15px] transition-colors focus-visible:outline-white ${
+                        active ? 'bg-forest-dark font-semibold text-white' : 'font-medium text-forest-soft hover:bg-white/10 hover:text-white'
+                      }`}
+                    >
+                      {/* Gold marks the current page only; it is the sidebar's one accent. */}
+                      {active && <span className="absolute inset-y-2 left-0 w-[3px] rounded-r-full bg-gold" aria-hidden="true" />}
+                      <Icon name={item.icon} className={`size-5 shrink-0 ${active ? 'text-gold' : 'text-forest-soft/85 group-hover:text-white'}`} />
+                      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                      {item.soon && <span className="text-xs font-medium text-[#c9d8cc]">Soon</span>}
+                    </Link>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        )
+      })}
     </nav>
   )
 }

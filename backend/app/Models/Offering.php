@@ -9,12 +9,13 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * Money the parish received: one collection, offering, or fee, on one day.
  */
 #[Table(key: 'offering_id')]
-#[Fillable(['category', 'description', 'amount', 'received_on', 'recorded_by_user_id', 'appointment_id'])]
+#[Fillable(['category', 'description', 'amount', 'received_on', 'recorded_by_user_id', 'appointment_id', 'verified_by_user_id', 'verified_at'])]
 class Offering extends Model
 {
     /** @use HasFactory<OfferingFactory> */
@@ -40,6 +41,7 @@ class Offering extends Model
         return [
             'amount' => 'decimal:2',
             'received_on' => 'date',
+            'verified_at' => 'datetime',
         ];
     }
 
@@ -59,5 +61,28 @@ class Offering extends Model
     public function recordedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'recorded_by_user_id');
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function verifiedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'verified_by_user_id');
+    }
+
+    /**
+     * Each fund's share, fixed when the collection was verified; empty until then.
+     *
+     * @return HasMany<OfferingAllocation, $this>
+     */
+    public function allocations(): HasMany
+    {
+        return $this->hasMany(OfferingAllocation::class, 'offering_id');
+    }
+
+    public function isVerified(): bool
+    {
+        return $this->verified_at !== null;
     }
 }

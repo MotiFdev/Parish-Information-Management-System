@@ -77,9 +77,9 @@ function Form({ editing, categories, onClose, onSaved }: Props & { editing: Offe
     <form noValidate onSubmit={submit}>
       <div className="space-y-4 px-6 pt-5 pb-4">
         <h2 id="offering-title" className="font-serif text-2xl font-semibold text-stone-900">
-          {existing ? 'Edit offering' : 'Record an offering'}
+          {existing ? 'Edit collection' : 'Record a collection'}
         </h2>
-        <Field label="Category" htmlFor="offering-category" required error={errors.category} hint="Pick one or type your own.">
+        <Field label="Collection type" htmlFor="offering-category" required error={errors.category} hint="Pick one or type your own.">
           <input
             id="offering-category"
             list="offering-categories"
@@ -98,7 +98,7 @@ function Form({ editing, categories, onClose, onSaved }: Props & { editing: Offe
           </datalist>
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Amount (₱)" htmlFor="offering-amount" required error={errors.amount}>
+          <Field label="Total amount collected (₱)" htmlFor="offering-amount" required error={errors.amount}>
             <input
               id="offering-amount"
               inputMode="decimal"
@@ -110,7 +110,7 @@ function Form({ editing, categories, onClose, onSaved }: Props & { editing: Offe
               className={`${inputClass} tabular-nums`}
             />
           </Field>
-          <Field label="Date received" htmlFor="offering-received_on" required error={errors.received_on}>
+          <Field label="Collection date" htmlFor="offering-received_on" required error={errors.received_on}>
             <input
               id="offering-received_on"
               type="date"
@@ -145,7 +145,7 @@ function Form({ editing, categories, onClose, onSaved }: Props & { editing: Offe
           Cancel
         </button>
         <button type="submit" disabled={busy} className={`${btnPrimary} disabled:cursor-wait`}>
-          {busy ? 'Saving…' : existing ? 'Save changes' : 'Record offering'}
+          {busy ? 'Saving…' : existing ? 'Save changes' : 'Record collection'}
         </button>
       </div>
     </form>

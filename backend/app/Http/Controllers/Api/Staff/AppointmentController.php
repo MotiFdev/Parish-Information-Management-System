@@ -11,6 +11,7 @@ use App\Models\Notification;
 use App\Models\Offering;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\ParishFinance;
 use App\Services\StaffReports;
 use App\Support\DisplayName;
 use Carbon\CarbonImmutable;
@@ -276,6 +277,10 @@ class AppointmentController extends Controller
             'received_on' => CarbonImmutable::now(StaffReports::timezone())->toDateString(),
             'recorded_by_user_id' => $me->user_id,
         ]);
+        // A changed payment needs checking again, so a verified line goes back to unverified and leaves the funds.
+        if ($line->exists && $line->isVerified() && round((float) $line->amount, 2) !== round($paid, 2)) {
+            app(ParishFinance::class)->reopen($line);
+        }
         $line->fill([
             'category' => $a->event_type === 'Mass Intention' ? 'Mass intention' : "{$a->event_type} fee",
             'description' => "{$a->reference_number} · {$a->requester_name} · OR {$a->official_receipt_no}",

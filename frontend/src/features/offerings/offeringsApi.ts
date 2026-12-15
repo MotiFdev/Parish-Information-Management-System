@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError } from '../../lib/api'
 
-// The offerings ledger staff and the priest keep (backend Api\OfferingController).
+// Collection records staff and the priest keep (backend Api\OfferingController).
+// A second person verifies each one; that fixes its split among the funds.
 
 export interface Offering {
   id: string
@@ -14,6 +15,15 @@ export interface Offering {
   recorded_at: string | null
   /** Set for a fee paid on an appointment; change it from that appointment instead. */
   appointment_reference: string | null
+  /** Null until a second person verifies it. A verified collection is locked. */
+  verified_by: string | null
+  verified_at: string | null
+  /** Whether the signed-in person may verify it (not the one who recorded it, unless the priest). */
+  can_verify: boolean
+  /** Parish priest only: undo the verification so it can be corrected. */
+  can_reopen: boolean
+  /** Each fund's share: fixed once verified, a preview from the current percentages until then. */
+  breakdown: { fund_key: string; fund_name: string; percent: number; amount: number }[]
 }
 
 export interface OfferingInput {
@@ -74,5 +84,14 @@ export async function deleteOffering(id: string): Promise<string | null> {
     return null
   } catch (e) {
     return e instanceof ApiError ? e.message : 'Could not delete. Check the connection and try again.'
+  }
+}
+
+/** Verifies a collection, or (priest) reopens a verified one. Returns the updated entry, or an error message. */
+export async function setVerified(id: string, verify: boolean): Promise<{ offering: Offering } | { message: string }> {
+  try {
+    return await api<{ offering: Offering }>(`/api/offerings/${id}/${verify ? 'verify' : 'reopen'}`, { method: 'POST' })
+  } catch (e) {
+    return { message: e instanceof ApiError ? e.message : 'Could not save. Check the connection and try again.' }
   }
 }

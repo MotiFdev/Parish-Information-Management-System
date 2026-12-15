@@ -124,11 +124,15 @@ Route::prefix('secretary')->middleware(['auth:sanctum', 'active', 'role:secretar
 
     // Collections & Funds: the monthly summary, the expenses ledger, and the fund allocation from Settings.
     Route::get('/finance', [StaffFinanceController::class, 'show']);
+    Route::get('/finance/report', [StaffFinanceController::class, 'report']);
     Route::controller(StaffExpenseController::class)->prefix('expenses')->group(function () {
         Route::get('/', 'index');
         Route::post('/', 'store');
         Route::patch('/{expense}', 'update')->whereUuid('expense');
         Route::delete('/{expense}', 'destroy')->whereUuid('expense');
+        Route::post('/{expense}/receipts', 'addReceipt')->whereUuid('expense')->middleware('throttle:30,1,expense-receipts');
+        Route::delete('/{expense}/receipts/{receipt}', 'removeReceipt')->whereUuid(['expense', 'receipt']);
+        Route::get('/{expense}/receipts/{receipt}/link', 'receiptLink')->whereUuid(['expense', 'receipt']);
     });
     Route::controller(StaffFundAllocationController::class)->prefix('fund-allocation')->group(function () {
         Route::get('/', 'show');
@@ -246,6 +250,13 @@ Route::prefix('ppc')->middleware(['auth:sanctum', 'active', 'role:ppc'])->group(
 | PPC-pre-approved events, and the registers, read-only.
 */
 Route::prefix('priest')->middleware(['auth:sanctum', 'active', 'role:priest'])->group(function () {
+    // Financial Management, read-only: the priest monitors what the parish office records.
+    Route::get('/finance', [StaffFinanceController::class, 'show']);
+    Route::get('/finance/report', [StaffFinanceController::class, 'report']);
+    Route::get('/fund-allocation', [StaffFundAllocationController::class, 'show']);
+    Route::get('/expenses', [StaffExpenseController::class, 'index']);
+    Route::get('/expenses/{expense}/receipts/{receipt}/link', [StaffExpenseController::class, 'receiptLink'])->whereUuid(['expense', 'receipt']);
+
     Route::controller(PriestRecordRequestController::class)->prefix('record-requests')->group(function () {
         Route::get('/', 'index');
         Route::post('/{recordRequest}/approve', 'approve')->whereUuid('recordRequest');
@@ -291,6 +302,8 @@ Route::controller(OfferingController::class)->prefix('offerings')->middleware(['
     Route::post('/', 'store');
     Route::patch('/{offering}', 'update')->whereUuid('offering');
     Route::delete('/{offering}', 'destroy')->whereUuid('offering');
+    Route::post('/{offering}/verify', 'verify')->whereUuid('offering');
+    Route::post('/{offering}/reopen', 'reopen')->whereUuid('offering');
 });
 
 /*
@@ -308,6 +321,7 @@ Route::controller(NotificationController::class)->prefix('notifications')->middl
 */
 Route::get('/documents/{document}/link', [DocumentController::class, 'link'])->whereUuid('document')->middleware(['auth:sanctum', 'active', 'throttle:60,1,document-link']);
 Route::get('/documents/{document}/file', [DocumentController::class, 'file'])->whereUuid('document')->middleware('signed')->name('documents.file');
+Route::get('/expense-receipts/{receipt}/file', [StaffExpenseController::class, 'receiptFile'])->whereUuid('receipt')->middleware('signed')->name('expense-receipts.file');
 
 /*
 | Administrator portal API. Everything in here needs a signed-in, active

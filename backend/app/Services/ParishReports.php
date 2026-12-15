@@ -21,7 +21,7 @@ class ParishReports
 
     private const NOT_RECORDED = 'Not recorded';
 
-    public function __construct(private StaffReports $staff) {}
+    public function __construct(private StaffReports $staff, private ParishFinance $finance) {}
 
     /**
      * Parishioners in the directory today (archived people left out), by Sona, age group, or sex.
@@ -126,24 +126,19 @@ class ParishReports
         $income = round($byCategory->sum('amount'), 2);
         $share = fn (float $n) => $income > 0 ? number_format($n / $income * 100, 1).'%' : '0%';
 
-        $spentByFund = Expense::query()
-            ->where('spent_on', '>=', $startDay)->where('spent_on', '<', $endDay)
-            ->groupBy('fund_key')
-            ->selectRaw('fund_key, max(fund_name) as fund_name, count(*) as entries, sum(amount) as amount')
-            ->get()->toBase()->keyBy('fund_key');
-        $expenses = round((float) $spentByFund->sum('amount'), 2);
-
-        $funds = FundAllocation::funds();
-        $allocated = FundAllocation::split($income, $funds);
-        $fundRows = collect($funds)->map(function (array $f) use ($allocated, $spentByFund) {
-            $spent = round((float) ($spentByFund->get($f['key'])->amount ?? 0), 2);
-
-            return [$f['name'], rtrim(rtrim(number_format($f['percent'], 2), '0'), '.').'%', $allocated[$f['key']], $spent, round($allocated[$f['key']] - $spent, 2)];
-        });
-        // Spending charged to a fund since removed from the allocation still counts.
-        foreach ($spentByFund->except(array_column($funds, 'key')) as $row) {
-            $spent = round((float) $row->amount, 2);
-            $fundRows->push(["{$row->fund_name} (removed)", '—', 0.0, $spent, -$spent]);
+        $expenses = round((float) Expense::query()->where('spent_on', '>=', $startDay)->where('spent_on', '<', $endDay)->sum('amount'), 2);
+        $expenseEntries = Expense::query()->where('spent_on', '>=', $startDay)->where('spent_on', '<', $endDay)->count();
+        $totals = $this->finance->totals($startDay, $endDay);
+        $fundRows = collect($this->finance->funds($startDay, $endDay))
+            ->reject(fn ($f) => $f['percent'] === null && $f['allocated'] == 0 && $f['spent'] == 0)
+            ->map(fn ($f) => [
+                $f['percent'] === null ? "{$f['name']} (removed)" : $f['name'],
+                $f['percent'] === null ? '—' : rtrim(rtrim(number_format($f['percent'], 2), '0'), '.').'%',
+                $f['allocated'], $f['spent'], $f['remaining'],
+            ]);
+        // Collections not verified yet belong to no fund.
+        if ($totals['unallocated'] > 0) {
+            $fundRows->push(['Unallocated (not yet verified)', '—', $totals['unallocated'], 0.0, $totals['unallocated']]);
         }
 
         $receivedToDate = (float) Offering::query()->where('received_on', '<', $endDay)->sum('amount');
@@ -153,7 +148,7 @@ class ParishReports
             'title' => 'Income and expenses',
             'period' => $this->staff->periodLabel($months),
             'months' => $months->count(),
-            'note' => 'Income by the day it was received (offerings ledger); expenses by the day they were paid (expenses ledger). Each fund’s share uses the parish office’s current fund allocation.',
+            'note' => 'Income by the day it was received (offerings ledger); expenses by the day they were paid (expenses ledger). A collection is divided among the funds once it is verified.',
             'columns' => ['Income category', 'Entries', 'Amount', 'Share'],
             'rows' => $byCategory->map(fn ($c) => [$c['label'], $c['entries'], $c['amount'], $share($c['amount'])])->values(),
             'total' => ['Total income', $byCategory->sum('entries'), $income, $income > 0 ? '100%' : '0%'],
@@ -163,13 +158,13 @@ class ParishReports
                 'title' => 'Expenses by fund',
                 'columns' => ['Fund', 'Share', 'Allocated', 'Spent', 'Remaining'],
                 'rows' => $fundRows->values(),
-                'total' => ['Total', '100%', $income, $expenses, round($income - $expenses, 2)],
+                'total' => ['Total', '', $income, $expenses, round($income - $expenses, 2)],
                 'money' => [2, 3, 4],
             ]],
             'summary' => [
                 'income' => $income,
                 'expenses' => $expenses,
-                'expense_entries' => (int) $spentByFund->sum('entries'),
+                'expense_entries' => $expenseEntries,
                 'net' => round($income - $expenses, 2),
                 'opening_balance' => FundAllocation::openingBalance(),
                 'fund_balance' => round(FundAllocation::openingBalance() + $receivedToDate - $spentToDate, 2),

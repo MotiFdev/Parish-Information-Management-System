@@ -45,6 +45,9 @@ import StaffAiSearchPage from './pages/staff/AiSearchPage'
 import StaffReportsPage from './pages/staff/ReportsPage'
 import StaffOfferingsPage from './pages/staff/OfferingsPage'
 import StaffFinancePage from './pages/staff/FinancePage'
+import StaffFundAllocationPage from './pages/staff/FundAllocationPage'
+import StaffDisbursementsPage from './pages/staff/DisbursementsPage'
+import StaffFinancialReportsPage from './pages/staff/FinancialReportsPage'
 import StaffSettingsPage from './pages/staff/SettingsPage'
 import PriestDashboard from './pages/priest/PriestDashboard'
 import AppointmentsPage from './pages/AppointmentsPage'
@@ -142,6 +145,12 @@ function Routes() {
             <StaffOfferingsPage />
           ) : pathname === '/secretary/finance' ? (
             <StaffFinancePage />
+          ) : pathname === '/secretary/fund-allocation' ? (
+            <StaffFundAllocationPage />
+          ) : pathname === '/secretary/disbursements' ? (
+            <StaffDisbursementsPage />
+          ) : pathname === '/secretary/financial-reports' ? (
+            <StaffFinancialReportsPage />
           ) : pathname === '/secretary/reports' ? (
             <StaffReportsPage />
           ) : pathname === '/secretary/settings' ? (
@@ -197,6 +206,16 @@ function Routes() {
             <PriestEventApprovalsPage />
           ) : pathname === '/priest/reports' ? (
             <ReportsPage />
+          ) : pathname === '/priest/finance' ? (
+            <StaffFinancePage portal="priest" />
+          ) : pathname === '/priest/collections' ? (
+            <StaffOfferingsPage portal="priest" />
+          ) : pathname === '/priest/fund-allocation' ? (
+            <StaffFundAllocationPage portal="priest" />
+          ) : pathname === '/priest/disbursements' ? (
+            <StaffDisbursementsPage portal="priest" />
+          ) : pathname === '/priest/financial-reports' ? (
+            <StaffFinancialReportsPage portal="priest" />
           ) : pathname === '/priest/ai-search' ? (
             <AiSearchPage />
           ) : pathname === '/priest/profile' ? (

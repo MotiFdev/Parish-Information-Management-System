@@ -7,6 +7,7 @@ use App\Models\Chapel;
 use App\Models\Offering;
 use App\Models\Parishioner;
 use App\Models\User;
+use App\Services\ParishFinance;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -83,10 +84,13 @@ class ReportTest extends TestCase
 
     public function test_the_financial_report_shows_spending_per_fund_against_its_share(): void
     {
-        Offering::factory()->create(['category' => 'Sunday collection', 'amount' => 20000, 'received_on' => '2026-10-04']);
+        $verified = Offering::factory()->create(['category' => 'Sunday collection', 'amount' => 20000, 'received_on' => '2026-10-04']);
+        app(ParishFinance::class)->verify($verified, $this->priest);
+        Offering::factory()->create(['category' => 'Donation', 'amount' => 1000, 'received_on' => '2026-10-11']);
         Offering::factory()->create(['category' => 'Donation', 'amount' => 5000, 'received_on' => '2026-08-15']);
-        $this->actingAs($this->staff)->postJson('/api/secretary/expenses', ['fund_key' => 'utilities', 'description' => 'Meralco bill', 'amount' => 3500, 'spent_on' => '2026-10-10'])->assertCreated();
-        $this->postJson('/api/secretary/expenses', ['fund_key' => 'personnel', 'description' => 'Honoraria', 'amount' => 1000, 'spent_on' => '2026-08-30'])->assertCreated();
+        $paid = ['description' => 'Bill', 'approved_by' => 'Fr. Antonio Reyes'];
+        $this->actingAs($this->staff)->postJson('/api/secretary/expenses', [...$paid, 'fund_key' => 'utilities', 'amount' => 3500, 'spent_on' => '2026-10-10'])->assertCreated();
+        $this->postJson('/api/secretary/expenses', [...$paid, 'fund_key' => 'personnel', 'amount' => 1000, 'spent_on' => '2026-08-30'])->assertCreated();
 
         $this->actingAs($this->priest);
         $this->report(['type' => 'financial', 'from' => '2026-09', 'to' => '2026-11'])
@@ -94,12 +98,14 @@ class ReportTest extends TestCase
             ->assertJsonPath('report.title', 'Income and expenses')
             ->assertJsonPath('report.sections.0.title', 'Expenses by fund')
             ->assertJsonPath('report.sections.0.rows.1', ['Electricity, Water and Utilities', '15%', 3000, 3500, -500])
-            ->assertJsonPath('report.sections.0.total', ['Total', '100%', 20000, 3500, 16500])
-            ->assertJsonPath('report.summary.income', 20000)
+            // The unverified donation belongs to no fund yet.
+            ->assertJsonPath('report.sections.0.rows.8', ['Unallocated (not yet verified)', '—', 1000, 0, 1000])
+            ->assertJsonPath('report.sections.0.total', ['Total', '', 21000, 3500, 17500])
+            ->assertJsonPath('report.summary.income', 21000)
             ->assertJsonPath('report.summary.expenses', 3500)
-            ->assertJsonPath('report.summary.net', 16500)
+            ->assertJsonPath('report.summary.net', 17500)
             // Everything up to the end of November, August included.
-            ->assertJsonPath('report.summary.fund_balance', 20500);
+            ->assertJsonPath('report.summary.fund_balance', 21500);
     }
 
     public function test_the_sacramental_report_and_bad_options(): void

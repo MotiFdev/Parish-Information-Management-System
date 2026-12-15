@@ -25,6 +25,16 @@ export const priestNav: PortalNavGroup[] = [
     ],
   },
   {
+    heading: 'Financial Management',
+    items: [
+      { label: 'Financial Overview', href: '/priest/finance', icon: 'gauge' },
+      { label: 'Collection Records', href: '/priest/collections', icon: 'wallet' },
+      { label: 'Fund Allocation', href: '/priest/fund-allocation', icon: 'sliders' },
+      { label: 'Disbursements', href: '/priest/disbursements', icon: 'upload' },
+      { label: 'Financial Reports', href: '/priest/financial-reports', icon: 'chart' },
+    ],
+  },
+  {
     heading: 'Account',
     items: [{ label: 'Profile Settings', href: '/priest/profile', icon: 'user' }],
   },

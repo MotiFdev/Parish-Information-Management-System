@@ -26,8 +26,16 @@ export const staffNav: PortalNavGroup[] = [
         icon: 'calendar',
       },
       { label: 'Announcements', href: '/secretary/announcements', icon: 'pin' },
-      { label: 'Offerings', href: '/secretary/offerings', icon: 'wallet' },
-      { label: 'Collections & Funds', href: '/secretary/finance', icon: 'chart' },
+    ],
+  },
+  {
+    heading: 'Financial Management',
+    items: [
+      { label: 'Financial Dashboard', href: '/secretary/finance', icon: 'gauge' },
+      { label: 'Collection Records', href: '/secretary/offerings', icon: 'wallet' },
+      { label: 'Fund Allocation', href: '/secretary/fund-allocation', icon: 'sliders' },
+      { label: 'Disbursements', href: '/secretary/disbursements', icon: 'upload' },
+      { label: 'Financial Reports', href: '/secretary/financial-reports', icon: 'chart' },
     ],
   },
   {
