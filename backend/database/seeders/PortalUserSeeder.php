@@ -8,18 +8,24 @@ use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 
 /**
- * One account per portal role for trying the portals locally (Parish Priest,
- * Secretary, GKK, PYA-KKK, and PPC Officer), all with the password "password". Runs only when
- * APP_ENV=local; real accounts are added from the admin portal's User
- * Management, which emails a set-password link. Existing accounts are left
- * unchanged.
+ * One account per portal role (Parish Priest, Secretary, GKK, PYA-KKK, and
+ * PPC Officer). Locally they all use the password "password". Elsewhere they
+ * are created only when PORTAL_USERS_PASSWORD is set, and use that password.
+ * Existing accounts are left unchanged.
  */
 class PortalUserSeeder extends Seeder
 {
     public function run(): void
     {
-        if (! app()->environment('local')) {
-            return;
+        $password = env('PORTAL_USERS_PASSWORD');
+
+        if (blank($password)) {
+            if (! app()->environment('local')) {
+                $this->command?->warn('PORTAL_USERS_PASSWORD is not set; portal role accounts were not created.');
+
+                return;
+            }
+            $password = 'password';
         }
 
         $accounts = [
@@ -48,7 +54,7 @@ class PortalUserSeeder extends Seeder
                 'last_name' => $lastName,
                 'username' => $username,
                 'email' => $email,
-                'password_hash' => 'password',
+                'password_hash' => $password,
                 'is_active' => true,
             ]);
 
