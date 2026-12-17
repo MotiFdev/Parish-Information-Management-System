@@ -39,3 +39,14 @@ jobs:
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
           PORTAL_USERS_PASSWORD: ${{ secrets.PORTAL_USERS_PASSWORD }}
         run: php artisan migrate --seed --force
+
+      - name: Trigger Render deploy
+        working-directory: .
+        env:
+          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK" ]; then
+            echo "::error::RENDER_DEPLOY_HOOK secret is not set"
+            exit 1
+          fi
+          curl -fsS -X POST "$RENDER_DEPLOY_HOOK"
