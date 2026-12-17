@@ -14,6 +14,6 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        $this->call([ReferenceDataSeeder::class, ParishStructureSeeder::class, AdminUserSeeder::class, PortalUserSeeder::class, ChapelDirectorySeeder::class, ParishionerDirectorySeeder::class, SacramentalRegisterSeeder::class, DocumentSampleSeeder::class, AnnouncementSampleSeeder::class]);
+        $this->call([ReferenceDataSeeder::class, ParishStructureSeeder::class, AdminUserSeeder::class, PortalUserSeeder::class, ChapelDirectorySeeder::class, ParishionerDirectorySeeder::class, SacramentalRegisterSeeder::class, SacramentalReviewSeeder::class, DocumentSampleSeeder::class, AnnouncementSampleSeeder::class]);
     }
 }

@@ -14,8 +14,8 @@ use Illuminate\Support\Facades\DB;
 /**
  * Sample register entries for trying Sacramental Records locally: the same
  * entries the page used to show from frontend/src/features/priest/registerData.ts,
- * generated from the same fixed seeds. Runs only when APP_ENV=local, because
- * every name is made up. Safe to re-run: a place in a book that already holds
+ * generated from the same fixed seeds. Every name is made up, so it runs only
+ * when APP_ENV=local or SEED_SAMPLE_REGISTERS=true. Safe to re-run: a place in a book that already holds
  * an entry is skipped.
  */
 class SacramentalRegisterSeeder extends Seeder
@@ -32,9 +32,17 @@ class SacramentalRegisterSeeder extends Seeder
 
     public function __construct(private SacramentalRegister $register) {}
 
+    /**
+     * Sample register data loads locally, or on a server when SEED_SAMPLE_REGISTERS=true.
+     */
+    public static function shouldRun(): bool
+    {
+        return app()->environment('local') || filter_var(env('SEED_SAMPLE_REGISTERS', false), FILTER_VALIDATE_BOOLEAN);
+    }
+
     public function run(): void
     {
-        if (! app()->environment('local')) {
+        if (! self::shouldRun()) {
             return;
         }
 

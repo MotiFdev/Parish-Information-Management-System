@@ -3,6 +3,11 @@ name: Laravel Database Migration & Seeding
 
 on:
   workflow_dispatch:
+    inputs:
+      sample_registers:
+        description: 'Add sample sacramental register entries and corrections for Sacramental Review (adds only, deletes nothing)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -38,6 +43,7 @@ jobs:
           DB_URL: ${{ secrets.DB_URL }}
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
           PORTAL_USERS_PASSWORD: ${{ secrets.PORTAL_USERS_PASSWORD }}
+          SEED_SAMPLE_REGISTERS: ${{ inputs.sample_registers }}
         run: php artisan migrate --seed --force
 
       - name: Trigger Render deploy
